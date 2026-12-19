@@ -1,0 +1,88 @@
+name: Release
+
+# Builds the Windows installer and the portable zip, tests the installed app, and publishes a GitHub
+# release (and its tag) for the newest version in CHANGELOG.md.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the newest changelog version
+        id: ver
+        shell: bash
+        run: |
+          ver=$(grep -m1 -oP '^## \[\K[0-9][^\]]*' CHANGELOG.md || true)
+          if [ -z "$ver" ]; then echo "No version in CHANGELOG.md"; exit 1; fi
+          if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
+          awk -v v="$ver" '/^## /{ if (f) exit; if (index($0, "[" v "]")) { f=1; next } } f' CHANGELOG.md > notes.md
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.ver.outputs.ver
+        with:
+          python-version: "3.12"
+
+      - name: Build the app
+        if: steps.ver.outputs.ver
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pyinstaller==6.22.3
+          pyinstaller --noconfirm --clean --windowed --name PochvenFleetMaker --icon packaging/icon.ico --paths . --add-data "fleetmaker/ui:fleetmaker/ui" packaging/run.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build the installer and the portable zip
+        if: steps.ver.outputs.ver
+        shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.ver }}
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc "/DAppVersion=$env:VER" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive dist\PochvenFleetMaker "dist\PochvenFleetMaker-$env:VER-portable.zip"
+
+      - name: Install it and test the installed app on a made-up fleet
+        if: steps.ver.outputs.ver
+        shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.ver }}
+        run: |
+          Start-Process "dist\PochvenFleetMakerSetup-$env:VER.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\PochvenFleetMaker\PochvenFleetMaker.exe"
+          if (-not (Test-Path $exe)) { Write-Host "The installer did not install $exe"; exit 1 }
+          Start-Process $exe -ArgumentList "--demo", "--no-window"
+          $state = $null
+          foreach ($try in 1..30) {
+            try { $state = Invoke-RestMethod http://localhost:8766/api/state; break } catch { Start-Sleep 1 }
+          }
+          if (-not $state) { Write-Host "The app did not start"; exit 1 }
+          Write-Host "status=$($state.status) boss=$($state.boss.name) members=$($state.members.Count)"
+          if ($state.status -ne "ok" -or $state.members.Count -lt 1) { exit 1 }
+          $page = Invoke-WebRequest http://localhost:8766/ -UseBasicParsing
+          if ($page.Content -notmatch "PochvenFleetMaker") { Write-Host "The window page is missing"; exit 1 }
+          Invoke-RestMethod http://localhost:8766/api/quit -Method Post -ContentType "application/json" -Headers @{ "X-FleetMaker" = "1" } -Body "{}" | Out-Null
+
+      - name: Publish the release
+        if: steps.ver.outputs.ver
+        shell: bash
+        env:
+          VER: ${{ steps.ver.outputs.ver }}
+        run: |
+          cd dist
+          sha256sum "PochvenFleetMakerSetup-$VER.exe" "PochvenFleetMaker-$VER-portable.zip" > SHA256SUMS.txt
+          gh release create "v$VER" --target "$GITHUB_SHA" --title "v$VER" --notes-file ../notes.md \
+            "PochvenFleetMakerSetup-$VER.exe" "PochvenFleetMaker-$VER-portable.zip" SHA256SUMS.txt

@@ -31,12 +31,15 @@ Invite and kick your EVE Online fleet members from a small desktop app instead o
 
 ## Getting started
 
-Requires Windows 10/11 and [Python 3.11+](https://www.python.org/downloads/).
+Requires Windows 10/11.
 
-1. Download the [latest release](https://github.com/EasyK0/PochvenFleetMaker/releases) and unpack it.
-2. Run `start.bat` (or `start-with-console.bat` to see error output).
-3. Open **Settings** and press **Log in character** for each character that leads your fleets.
-4. Form a fleet in game and press **Refresh**.
+1. Download `PochvenFleetMakerSetup-x.y.z.exe` from the [latest release](https://github.com/EasyK0/PochvenFleetMaker/releases/latest) and run it. It installs for your user only and asks for no administrator rights. Prefer no installer? Take the portable zip, unpack it anywhere and run `PochvenFleetMaker.exe`.
+2. The first start shows a short guide: pick a language and log in each character that leads your fleets.
+3. Form a fleet in game and press **Refresh**.
+
+The exe is not code-signed, so Windows SmartScreen may show "Windows protected your PC" on the first run: press **More info**, then **Run anyway**. `SHA256SUMS.txt` in the release lists the checksums of both files.
+
+To run from source instead you need [Python 3.11+](https://www.python.org/downloads/): run `start.bat` (or `start-with-console.bat` to see error output).
 
 The Client ID of the PochvenFleetMaker application is built in. To use your own instead, create an application at [developers.eveonline.com](https://developers.eveonline.com/applications) with the scopes `esi-fleets.read_fleet.v1` and `esi-fleets.write_fleet.v1` and the callback URL `http://localhost:8766/callback`, then paste its Client ID in Settings. No secret is needed.
 
@@ -56,6 +59,8 @@ pip install -e .[dev]
 pytest
 ruff check .
 ```
+
+A new `## [x.y.z]` entry in `CHANGELOG.md` pushed to `main` starts the release workflow: it builds the exe with PyInstaller and the installer with Inno Setup (`packaging/`), installs it on a clean Windows runner, checks that the installed app starts, and publishes the release.
 
 ## License
 

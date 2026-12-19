@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.2] - 2026-12-19
+
+- Windows installer and a portable zip are attached to every release. Python is no longer needed to run the app.
+
 ## [0.5.1] - 2026-12-19
 
 - Folders moved into the layout designer: the pilot list is now a list of folders that open and close. Drag pilots between folders, make, rename and delete folders in place.
