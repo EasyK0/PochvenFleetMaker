@@ -1,0 +1,61 @@
+# PochvenFleetMaker
+
+Invite and kick your EVE Online fleet members from a small desktop app instead of the in-game fleet window. Made for people who fly many characters: drop eight of twenty out of the fleet before a payout, then bring them back with one key.
+
+- **Official API only.** It uses CCP's ESI and SSO. It never touches or reads the game client, and it sends no keys or clicks to it.
+- **Local only.** Logins and history stay in a file on your PC. There is no server.
+- **Standard library only.** Python 3.11+ and nothing to `pip install`.
+- **English, Russian and Chinese.**
+
+## What it does
+
+| | |
+|---|---|
+| **Boss detection** | Log in each character that can lead a fleet. Press Refresh and the app finds which of them is the fleet boss right now |
+| **Kick** | Tick pilots in the fleet list and kick them, or kick a saved group |
+| **Invite** | Running game clients that are not in the fleet are suggested. Invite all, the selected ones, the last kicked, or anyone by name |
+| **Watch list helper** | The boss becomes wing or squad commander and invited pilots land next to them, so one right click in game adds them all to the watch list |
+| **Groups** | Saved sets of pilots, for example "Out 8", to kick and invite back together |
+| **Layouts** | Remembers everyone's wing and squad. In a new fleet one button invites and arranges all of them |
+| **History** | Every pilot who has been in a fleet you led, with an invite button |
+| **Hotkeys** | Global hotkeys that work while the game is focused: kick the group, invite back, invite all |
+
+## Limits set by the game
+
+- Every invited pilot still has to press **Accept** in game. ESI has no way to accept an invite, and clicking it with a script would break the EULA.
+- The app cannot form a fleet. Form it in game, then press Refresh.
+- Only the **fleet boss** can invite and kick through ESI.
+- A pilot with a **CSPA charge** set cannot be invited through ESI. Set it to 0 on your alts.
+- There is no API for the watch list. The app only places pilots so that adding them takes one click.
+
+## Getting started
+
+Requires Windows 10/11 and [Python 3.11+](https://www.python.org/downloads/).
+
+1. Download the [latest release](https://github.com/EasyK0/PochvenFleetMaker/releases) and unpack it.
+2. Run `start.bat` (or `start-with-console.bat` to see error output).
+3. Open **Settings** and press **Log in character** for each character that leads your fleets.
+4. Form a fleet in game and press **Refresh**.
+
+If you run from source without a built-in Client ID, create an application at [developers.eveonline.com](https://developers.eveonline.com/applications) with the scopes `esi-fleets.read_fleet.v1` and `esi-fleets.write_fleet.v1` and the callback URL `http://localhost:8766/callback`, then paste its Client ID in Settings. No secret is needed.
+
+Try it without an account: `python -m fleetmaker --demo` shows a made-up fleet.
+
+## Security
+
+- OAuth 2.0 Authorization Code with **PKCE** and a random `state`; no client secret.
+- Refresh tokens are encrypted with Windows **DPAPI**, so the data file is useless on another PC or account.
+- The app listens on `127.0.0.1` only, checks the `Host` header and requires a custom header on every change, so other websites cannot drive it.
+- Only the two fleet scopes are requested.
+
+## Development
+
+```
+pip install -e .[dev]
+pytest
+ruff check .
+```
+
+## License
+
+MIT

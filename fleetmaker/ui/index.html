@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PochvenFleetMaker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 23 21H1Z' fill='%23d8362f'/%3E%3Cpath d='M12 10 16.5 18h-9Z' fill='%23f0a04b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side">
+    <div class="logo">
+      <svg viewBox="0 0 24 24"><path d="M12 2 23 21H1Z" fill="#d8362f"/><path d="M12 10 16.5 18h-9Z" fill="#f0a04b"/></svg>
+      <span>Pochven<b>FleetMaker</b></span>
+    </div>
+    <button class="nav" data-tab="fleet"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .8 3 2.7 3 6"/></svg><span data-i18n="tab_fleet"></span></button>
+    <button class="nav" data-tab="groups"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5ZM3 13l9 5 9-5"/></svg><span data-i18n="tab_groups"></span></button>
+    <button class="nav" data-tab="layouts"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-i18n="tab_layouts"></span></button>
+    <button class="nav" data-tab="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="tab_history"></span></button>
+    <button class="nav" data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-i18n="tab_settings"></span></button>
+    <div class="side-foot">
+      <button class="nav" id="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg><span data-i18n="guide"></span></button>
+      <div class="lang">
+        <button data-lang="en">EN</button><button data-lang="ru">RU</button><button data-lang="zh">中文</button>
+      </div>
+    </div>
+  </nav>
+  <main id="view"></main>
+</div>
+<div id="guide"></div>
+<div id="toasts"></div>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

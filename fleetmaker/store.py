@@ -1,0 +1,77 @@
+"""Settings, logins and history in one JSON file. Refresh tokens are encrypted with Windows DPAPI."""
+import base64
+import ctypes
+import json
+import os
+import sys
+from ctypes import wintypes
+from pathlib import Path
+
+DEFAULTS = {
+    "chars": {},     # character id -> {"name", "refresh"}
+    "history": {},   # character id -> {"name", "last", "times"}
+    "groups": {},    # group name -> [character ids]
+    "layouts": {},   # layout name -> {"squads": [squads per wing], "pilots": [{"id", "role", "wing", "squad"}]}
+    "names": {},     # id -> name cache (characters, ships, systems)
+    "ids": {},       # character name -> id cache (0 = not a character)
+    "settings": {
+        "lang": "",
+        "onboarded": False,
+        "layout": "",             # layout used for invites, "" = none
+        "client_id": "",
+        "boss_position": "wing",  # wing | squad | none
+        "hotkey_group": "",
+        "hotkeys": {"kick_group": "Ctrl+Alt+K", "invite_back": "Ctrl+Alt+B", "invite_all": "Ctrl+Alt+I",
+                    "apply_layout": "Ctrl+Alt+L"},
+    },
+}
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
+
+
+def _dpapi(name, data):
+    buf = ctypes.create_string_buffer(data, len(data))
+    src = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    out = _Blob()
+    fn = getattr(ctypes.windll.crypt32, name)
+    if not fn(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
+        raise OSError(name + " failed")
+    try:
+        return ctypes.string_at(out.data, out.size)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out.data)
+
+
+class Store:
+    def __init__(self, path=None):
+        base = Path(os.environ.get("APPDATA") or Path.home()) / "PochvenFleetMaker"
+        self.path = Path(path) if path else base / "data.json"
+        self.data = json.loads(json.dumps(DEFAULTS))
+        if self.path.exists():
+            saved = json.loads(self.path.read_text("utf-8"))
+            settings = {**self.data["settings"], **saved.get("settings", {})}
+            settings["hotkeys"] = {**DEFAULTS["settings"]["hotkeys"], **settings.get("hotkeys", {})}
+            self.data.update(saved)
+            self.data["settings"] = settings
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False), "utf-8")
+        tmp.replace(self.path)
+
+    @staticmethod
+    def protect(text):
+        raw = text.encode()
+        if sys.platform == "win32":
+            raw = _dpapi("CryptProtectData", raw)
+        return base64.b64encode(raw).decode()
+
+    @staticmethod
+    def unprotect(text):
+        raw = base64.b64decode(text)
+        if sys.platform == "win32":
+            raw = _dpapi("CryptUnprotectData", raw)
+        return raw.decode()

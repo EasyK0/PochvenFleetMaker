@@ -1,0 +1,21 @@
+[project]
+name = "fleetmaker"
+version = "0.3.0"
+description = "Invite and kick your EVE Online fleet members from a desktop app, through the official ESI API"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools]
+packages = ["fleetmaker"]
+
+[tool.setuptools.package-data]
+fleetmaker = ["ui/*"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

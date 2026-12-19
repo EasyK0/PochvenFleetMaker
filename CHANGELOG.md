@@ -1,0 +1,28 @@
+# Changelog
+
+## [0.3.0] - 2026-12-19
+
+- Fleet screen: four quick actions on top (kick group, invite back, invite all running, arrange layout).
+- Kick or invite a single pilot from its row; save the selected pilots as a group right on the Fleet screen.
+- Setup hints while no fleet is loaded, notifications for every result, F5 refreshes.
+- Portraits with initials as a fallback, sidebar icons, new look.
+- Hotkeys can be changed in the guide; F13 to F24, the numpad and mouse buttons 3, 4, 5 are accepted.
+
+## [0.2.0] - 2026-12-19
+
+- Renamed to PochvenFleetMaker.
+- First-run guide: language, how it works, game rules, log in your fleet commanders.
+- Layouts: save who sits in which wing and squad, then invite and arrange a new fleet with one button.
+- Groups can be kicked and invited from the Groups tab; "invite back" falls back to the hotkey group.
+
+## [0.1.0] - 2026-12-19
+
+First version.
+
+- Finds which of your logged-in characters is the fleet boss.
+- Lists fleet members with ship and system; kick the selected ones.
+- Suggests running game clients that are not in the fleet; invite all, selected, by name, or the last kicked.
+- Invited pilots go next to the boss (wing or squad commander) for a one-click watch list.
+- Saved groups, history of pilots, activity log.
+- Global hotkeys, changeable in Settings.
+- English, Russian and Chinese.

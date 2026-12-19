@@ -1,0 +1,377 @@
+"""Fleet logic: find the boss, list members, invite, kick, history. No I/O of its own."""
+import threading
+import time
+
+from .esi import DEFAULT_CLIENT_ID, EsiError
+
+PENDING_SECONDS = 120
+LOG_SIZE = 100
+PLAIN = {"role": "squad_member"}
+
+
+class Desk:
+    def __init__(self, esi, store, list_clients, now=time.time):
+        self.esi = esi
+        self.store = store
+        self.d = store.data
+        self.list_clients = list_clients
+        self.now = now
+        self.lock = threading.RLock()
+        self.tokens = {}        # character id -> (access token, expiry time)
+        self.expired = set()    # characters that have to log in again
+        self.boss = None
+        self.fleet_id = None
+        self.status = "no_login"   # ok | no_login | no_fleet | not_boss
+        self.members = []
+        self.running = {}       # character id -> name, from running clients
+        self.pending = {}       # character id -> time of the invite
+        self.last_kicked = []
+        self.log = []
+        self.next_poll = 0
+
+    # --- helpers ---
+    def client_id(self):
+        return self.d["settings"]["client_id"] or DEFAULT_CLIENT_ID
+
+    def name(self, some_id):
+        return self.d["names"].get(str(some_id), f"#{some_id}")
+
+    def say(self, key, **args):
+        self.log.insert(0, {"t": self.now(), "key": key, "args": args})
+        del self.log[LOG_SIZE:]
+
+    def token(self, cid):
+        cached = self.tokens.get(cid)
+        if cached and cached[1] > self.now() + 30:
+            return cached[0]
+        char = self.d["chars"][str(cid)]
+        try:
+            got = self.esi.refresh(self.client_id(), self.store.unprotect(char["refresh"]))
+        except EsiError as e:
+            if e.status in (400, 401):
+                self.expired.add(cid)
+            raise
+        self._keep(cid, got)
+        return got["access_token"]
+
+    def _keep(self, cid, got):
+        self.d["chars"][str(cid)]["refresh"] = self.store.protect(got["refresh_token"])
+        self.store.save()
+        self.tokens[cid] = (got["access_token"], self.now() + got.get("expires_in", 1200))
+        self.expired.discard(cid)
+
+    def add_login(self, got):
+        with self.lock:
+            cid, name = self.esi.who(got["access_token"])
+            self.d["chars"][str(cid)] = {"name": name, "refresh": ""}
+            self.d["names"][str(cid)] = name
+            self._keep(cid, got)
+            self.say("login", name=name)
+            self.refresh()
+
+    def remove_login(self, cid):
+        with self.lock:
+            self.d["chars"].pop(str(cid), None)
+            self.tokens.pop(cid, None)
+            self.store.save()
+            self.refresh()
+
+    def _learn_names(self, ids):
+        missing = [i for i in ids if str(i) not in self.d["names"]]
+        if not missing:
+            return
+        try:
+            for some_id, name in self.esi.names(missing).items():
+                self.d["names"][str(some_id)] = name
+            self.store.save()
+        except EsiError:
+            pass
+
+    def resolve(self, names):
+        """Character names -> ids, through the cache. Unknown names are dropped."""
+        cache = self.d["ids"]
+        missing = [n for n in names if n not in cache]
+        if missing:
+            try:
+                found = self.esi.ids(missing)
+            except EsiError:
+                found = None
+            if found is not None:
+                for n in missing:
+                    cache[n] = found.get(n, 0)
+                    if cache[n]:
+                        self.d["names"][str(cache[n])] = n
+                self.store.save()
+        return {cache[n]: n for n in names if cache.get(n)}
+
+    # --- reading the fleet ---
+    def refresh(self):
+        """Full check: running clients, which logged-in character is the boss, fleet members."""
+        with self.lock:
+            self.running = self.resolve(self.list_clients())
+            chars = [int(c) for c in self.d["chars"]]
+            status = "no_fleet" if chars else "no_login"
+            for cid in sorted(chars, key=lambda c: c != self.boss):
+                try:
+                    token = self.token(cid)
+                    fleet = self.esi.fleet_of(cid, token)
+                    if not fleet:
+                        continue
+                    status = "not_boss"
+                    if fleet.get("fleet_boss_id", cid) != cid:
+                        continue
+                    rows = self.esi.members(fleet["fleet_id"], token)  # only the boss may read this
+                except EsiError:
+                    continue
+                self._loaded(cid, fleet["fleet_id"], rows)
+                return
+            self.boss = self.fleet_id = None
+            self.members = []
+            self.status = status
+
+    def poll(self):
+        """Cheap periodic update: only the known boss is asked, at a pace the rate limit allows."""
+        with self.lock:
+            self.running = self.resolve(self.list_clients())
+            if not self.boss or self.now() < self.next_poll:
+                return
+            self.next_poll = self.now() + max(5, self.esi.token_cost * 3)
+            try:
+                rows = self.esi.members(self.fleet_id, self.token(self.boss))
+            except EsiError as e:
+                if e.status in (0, 429) or e.status >= 500:
+                    return
+                self.refresh()
+                return
+            self._loaded(self.boss, self.fleet_id, rows)
+
+    def _loaded(self, boss, fleet_id, rows):
+        new_fleet = fleet_id != self.fleet_id
+        before = set() if new_fleet else {m["character_id"] for m in self.members}
+        ids = {m["character_id"] for m in rows}
+        self._learn_names(ids | {m["ship_type_id"] for m in rows} | {m["solar_system_id"] for m in rows})
+        self.boss, self.fleet_id, self.members, self.status = boss, fleet_id, rows, "ok"
+        if new_fleet:
+            self.say("boss_found", name=self.name(boss))
+        for cid in ids - before:
+            seen = self.d["history"].setdefault(str(cid), {"times": 0})
+            seen.update(name=self.name(cid), last=self.now(), times=seen["times"] + 1)
+            if not new_fleet:
+                self.say("joined", name=self.name(cid))
+        for cid in before - ids:
+            self.say("left", name=self.name(cid))
+        if ids != before:
+            self.store.save()
+        for cid in list(self.pending):
+            if cid in ids or self.now() - self.pending[cid] > PENDING_SECONDS:
+                del self.pending[cid]
+
+    # --- actions ---
+    def _slot(self, token):
+        """Where invited pilots go: next to the boss, who becomes wing or squad commander."""
+        mode = self.d["settings"]["boss_position"]
+        me = next((m for m in self.members if m["character_id"] == self.boss), None)
+        if mode == "none" or not me:
+            return PLAIN
+        try:
+            wings = self.esi.wings(self.fleet_id, token)
+        except EsiError:
+            return PLAIN
+        wing = next((w for w in wings if w["id"] == me["wing_id"]), wings[0] if wings else None)
+        squads = wing["squads"] if wing else []
+        squad = next((s for s in squads if s["id"] == me["squad_id"]), squads[0] if squads else None)
+        if not squad:
+            return PLAIN
+        want = "wing_commander" if mode == "wing" else "squad_commander"
+        if me["role"] != want:
+            body = {"role": want, "wing_id": wing["id"]}
+            if mode == "squad":
+                body["squad_id"] = squad["id"]
+            try:
+                self.esi.move(self.fleet_id, token, self.boss, body)
+                me["role"] = want
+                self.say("moved_boss", role=want)
+            except EsiError as e:
+                self.say("move_failed", error=e.message)
+        return {"role": "squad_member", "wing_id": wing["id"], "squad_id": squad["id"]}
+
+    def _wings(self, token):
+        wings = sorted(self.esi.wings(self.fleet_id, token), key=lambda w: w["id"])
+        for w in wings:
+            w["squads"] = sorted(w["squads"], key=lambda s: s["id"])
+        return wings
+
+    def save_layout(self, name):
+        """Remember where everyone sits now: wing and squad by their order, not by id."""
+        with self.lock:
+            if not self.boss or not name:
+                return
+            try:
+                wings = self._wings(self.token(self.boss))
+            except EsiError as e:
+                self.say("action_failed", error=e.message)
+                return
+            wing_at = {w["id"]: i for i, w in enumerate(wings)}
+            squad_at = {s["id"]: i for w in wings for i, s in enumerate(w["squads"])}
+            self.d["layouts"][name] = {
+                "squads": [len(w["squads"]) for w in wings],
+                "pilots": [{"id": m["character_id"], "role": m["role"],
+                            "wing": wing_at.get(m["wing_id"], 0), "squad": squad_at.get(m["squad_id"], 0)}
+                           for m in self.members],
+            }
+            self.store.save()
+            self.say("layout_saved", name=name)
+
+    def _positions(self, name, token):
+        """Saved layout -> {character id: position for ESI}. Creates the wings and squads that are missing."""
+        layout = self.d["layouts"].get(name)
+        if not layout:
+            return {}
+        wings = self._wings(token)
+        for i, squads in enumerate(layout["squads"]):
+            if i >= len(wings):
+                wings.append({"id": self.esi.create_wing(self.fleet_id, token), "squads": []})
+            while len(wings[i]["squads"]) < squads:
+                wings[i]["squads"].append({"id": self.esi.create_squad(self.fleet_id, token, wings[i]["id"])})
+        positions = {}
+        for p in layout["pilots"]:
+            body = {"role": p["role"]}
+            if p["role"] != "fleet_commander":
+                body["wing_id"] = wings[p["wing"]]["id"]
+                if p["role"] != "wing_commander":
+                    body["squad_id"] = wings[p["wing"]]["squads"][p["squad"]]["id"]
+            positions[p["id"]] = body
+        return positions
+
+    def apply_layout(self, name):
+        """Move the pilots who are in the fleet to their saved seats and invite the rest straight into theirs."""
+        with self.lock:
+            if not self.boss or name not in self.d["layouts"]:
+                return
+            try:
+                token = self.token(self.boss)
+                positions = self._positions(name, token)
+            except (EsiError, IndexError) as e:
+                self.say("action_failed", error=getattr(e, "message", str(e)))
+                return
+            inside = {m["character_id"]: m for m in self.members}
+            moves = [(cid, body) for cid, body in positions.items() if cid in inside and any(
+                inside[cid][k] != body.get(k, -1) for k in ("role", "wing_id", "squad_id"))]
+            moved = 0
+            # Plain members first, so commander seats are free before the new commanders move in.
+            for cid, body in sorted(moves, key=lambda m: m[1]["role"] != "squad_member"):
+                try:
+                    self.esi.move(self.fleet_id, token, cid, body)
+                    inside[cid].update({"wing_id": -1, "squad_id": -1, **body})
+                    moved += 1
+                except EsiError as e:
+                    self.say("move_pilot_failed", name=self.name(cid), error=e.message)
+            if moved:
+                self.say("moved", n=moved)
+            self.invite([cid for cid in positions if cid not in inside], positions)
+
+    def invite(self, ids, positions=None):
+        with self.lock:
+            if not self.boss:
+                return
+            inside = {m["character_id"] for m in self.members}
+            ids = [c for c in dict.fromkeys(ids) if c not in inside]
+            if not ids:
+                return
+            self._learn_names(ids)
+            try:
+                token = self.token(self.boss)
+            except EsiError as e:
+                self.say("action_failed", error=e.message)
+                return
+            if positions is None:
+                try:
+                    positions = self._positions(self.d["settings"]["layout"], token)
+                except (EsiError, IndexError):
+                    positions = {}
+            slot = PLAIN if positions else self._slot(token)
+            sent = 0
+            for cid in ids:
+                try:
+                    self.esi.invite(self.fleet_id, token, dict(positions.get(cid, slot), character_id=cid))
+                    self.pending[cid] = self.now()
+                    sent += 1
+                except EsiError as e:
+                    self.say("invite_failed", name=self.name(cid), error=e.message)
+            if sent:
+                self.say("invited", n=sent)
+
+    def kick(self, ids):
+        with self.lock:
+            if not self.boss:
+                return
+            inside = {m["character_id"] for m in self.members}
+            ids = [c for c in dict.fromkeys(ids) if c in inside and c != self.boss]
+            if not ids:
+                return
+            try:
+                token = self.token(self.boss)
+            except EsiError as e:
+                self.say("action_failed", error=e.message)
+                return
+            done = []
+            for cid in ids:
+                try:
+                    self.esi.kick(self.fleet_id, token, cid)
+                    done.append(cid)
+                except EsiError as e:
+                    self.say("kick_failed", name=self.name(cid), error=e.message)
+            if done:
+                self.last_kicked = done
+                self.members = [m for m in self.members if m["character_id"] not in done]
+                self.say("kicked", n=len(done))
+
+    def suggested(self):
+        inside = {m["character_id"] for m in self.members}
+        ids = [c for c in {**self.running, **dict.fromkeys(self.pending)} if c not in inside]
+        return [{"id": c, "name": self.name(c), "pending": c in self.pending, "running": c in self.running}
+                for c in ids]
+
+    def _back(self):
+        """Who "invite back" brings in: the last kicked pilots still outside, else the hotkey group."""
+        inside = {m["character_id"] for m in self.members}
+        group = self.d["groups"].get(self.d["settings"]["hotkey_group"], [])
+        return [c for c in self.last_kicked if c not in inside] or [c for c in group if c not in inside]
+
+    def action(self, name):
+        """Hotkey actions."""
+        with self.lock:
+            if name == "kick_group":
+                self.kick(self.d["groups"].get(self.d["settings"]["hotkey_group"], []))
+            elif name == "invite_back":
+                self.invite(self._back())
+            elif name == "apply_layout":
+                self.apply_layout(self.d["settings"]["layout"])
+            elif name == "invite_all":
+                self.invite([s["id"] for s in self.suggested() if not s["pending"]])
+            elif name == "refresh":
+                self.refresh()
+
+    def state(self):
+        with self.lock:
+            return {
+                "status": self.status if self.client_id() else "no_client_id",
+                "boss": self.boss and {"id": self.boss, "name": self.name(self.boss)},
+                "members": [{
+                    "id": m["character_id"], "name": self.name(m["character_id"]),
+                    "ship": self.name(m["ship_type_id"]), "system": self.name(m["solar_system_id"]),
+                    "role": m["role"], "boss": m["character_id"] == self.boss,
+                } for m in self.members],
+                "suggested": self.suggested(),
+                "running": len(self.running),
+                "back": len(self._back()),
+                "log": self.log[:30],
+                "history": [{"id": int(c), **h} for c, h in self.d["history"].items()],
+                "groups": {g: [{"id": c, "name": self.name(c)} for c in ids]
+                           for g, ids in self.d["groups"].items()},
+                "layouts": {n: {"pilots": len(v["pilots"]), "wings": len(v["squads"]), "squads": sum(v["squads"])}
+                            for n, v in self.d["layouts"].items()},
+                "chars": [{"id": int(c), "name": v["name"], "expired": int(c) in self.expired}
+                          for c, v in self.d["chars"].items()],
+                "settings": self.d["settings"],
+            }

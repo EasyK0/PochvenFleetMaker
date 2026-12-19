@@ -1,0 +1,128 @@
+import pytest
+
+from fleetmaker.core import Desk
+from fleetmaker.demo import PILOTS, FakeEsi, demo_store
+from fleetmaker.esi import _window_seconds
+from fleetmaker.hotkeys import parse
+from fleetmaker.store import Store
+
+
+@pytest.fixture
+def desk(tmp_path):
+    store = demo_store(Store(tmp_path / "data.json"))
+    d = Desk(FakeEsi(), store, lambda: PILOTS)
+    d.refresh()
+    return d
+
+
+def test_finds_boss_and_members(desk):
+    assert desk.status == "ok" and desk.boss == 1000
+    assert len(desk.members) == 12
+    assert [s["id"] for s in desk.suggested()] == list(range(1012, 1020))
+
+
+def test_boss_is_whichever_login_holds_the_fleet(desk):
+    desk.d["chars"]["1001"] = {"name": PILOTS[1], "refresh": desk.store.protect("1001")}
+    desk.esi.boss = 1001
+    desk.refresh()
+    assert desk.boss == 1001
+
+
+def test_login_in_fleet_but_not_boss(desk):
+    desk.esi.boss = 1005
+    desk.refresh()
+    assert desk.status == "not_boss" and desk.boss is None
+
+
+def test_invite_goes_to_boss_wing_and_waits_for_accept(desk):
+    desk.invite([1012, 1013])
+    assert desk.esi.moves == [{"role": "wing_commander", "wing_id": 10}]
+    assert desk.esi.invites[0] == {"role": "squad_member", "wing_id": 10, "squad_id": 100, "character_id": 1012}
+    assert [s["pending"] for s in desk.suggested()][:2] == [True, True]
+    desk.esi.accept(1012)
+    desk.poll()
+    assert 1012 not in desk.pending and len(desk.members) == 13
+    assert desk.d["history"]["1012"]["times"] == 1
+
+
+def test_failed_invite_is_reported_not_pending(desk):
+    desk.invite([1019])
+    assert 1019 not in desk.pending
+    assert desk.log[0]["key"] == "invite_failed"
+
+
+def test_kick_never_kicks_the_boss(desk):
+    desk.kick([1000, 1001])
+    assert {m["character_id"] for m in desk.members} == set(range(1000, 1012)) - {1001}
+
+
+def test_hotkey_out_and_back(desk):
+    desk.action("kick_group")
+    assert len(desk.members) == 4
+    desk.action("invite_back")
+    assert sorted(b["character_id"] for b in desk.esi.invites) == list(range(1004, 1012))
+
+
+def test_invite_all_skips_pending(desk):
+    desk.invite([1012])
+    desk.action("invite_all")
+    assert [b["character_id"] for b in desk.esi.invites].count(1012) == 1
+
+
+def test_history_counts_rejoin(desk):
+    desk.kick([1001])
+    desk.poll()
+    desk.invite([1001])
+    desk.esi.accept(1001)
+    desk.next_poll = 0
+    desk.poll()
+    assert desk.d["history"]["1001"]["times"] == 2
+
+
+def test_hotkey_parse():
+    assert parse("Ctrl+Alt+K") == (3, ord("K"))
+    assert parse("F9") == (0, 0x78)
+    assert parse("F15") == (0, 0x7E)
+    assert parse("Numpad7") == (0, 0x67)
+    assert parse("Ctrl+Mouse5") == (2, 6)
+    assert parse("Mouse4") == (0, 5)
+    with pytest.raises(ValueError):
+        parse("Ctrl+Nope")
+
+
+def test_rate_limit_header():
+    assert _window_seconds("150/15m") == 6
+    assert _window_seconds("junk") == 0
+
+
+def test_layout_is_restored_in_a_new_fleet(desk):
+    esi = desk.esi
+    squad2 = esi.create_squad(77, "", 10)
+    wing2 = esi.create_wing(77, "")
+    esi.create_squad(77, "", wing2)
+    esi.move(77, "", 1000, {"role": "fleet_commander"})
+    esi.move(77, "", 1001, {"role": "squad_commander", "wing_id": 10, "squad_id": squad2})
+    esi.move(77, "", 1002, {"role": "squad_member", "wing_id": wing2, "squad_id": wing2 * 10})
+    desk.refresh()
+    desk.save_layout("Main")
+
+    fresh = FakeEsi(inside=3)  # new fleet: one wing, one squad, only three pilots in it
+    desk.esi = fresh
+    desk.fleet_id = None
+    desk.refresh()
+    desk.apply_layout("Main")
+    seats = {r["character_id"]: (r["role"], r["wing_id"], r["squad_id"]) for r in fresh.rows}
+    assert seats[1000] == ("fleet_commander", -1, -1)
+    assert seats[1001] == ("squad_commander", 10, 101)
+    assert seats[1002] == ("squad_member", 11, 110)
+    assert sorted(b["character_id"] for b in fresh.invites) == list(range(1003, 1012))
+
+
+def test_invite_uses_the_active_layout_seat(desk):
+    desk.esi.move(77, "", 1005, {"role": "squad_member", "wing_id": 10, "squad_id": desk.esi.create_squad(77, "", 10)})
+    desk.refresh()
+    desk.save_layout("Main")
+    desk.d["settings"]["layout"] = "Main"
+    desk.kick([1005])
+    desk.action("invite_back")
+    assert desk.esi.invites == [{"role": "squad_member", "wing_id": 10, "squad_id": 101, "character_id": 1005}]

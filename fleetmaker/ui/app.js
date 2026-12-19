@@ -1,0 +1,369 @@
+"use strict";
+let S = null, tab = "fleet", lang = "en", search = "", lastJson = "", seenLog = null, naming = false;
+const selIn = new Set(), selOut = new Set();
+const view = document.getElementById("view");
+
+const t = (key, args = {}) =>
+  (I18N[lang][key] ?? I18N.en[key] ?? key).replace(/\{(\w+)\}/g, (_, n) => args[n] ?? "");
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (v !== false && v != null) el[k] = v;
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "X-FleetMaker": "1" },
+  };
+  try {
+    const r = await fetch(path, opt);
+    if (!r.ok) return;
+    const text = await r.text();
+    const changed = text !== lastJson;
+    lastJson = text;
+    S = JSON.parse(text);
+    if (path === "/api/kick" || path === "/api/invite") { selIn.clear(); selOut.clear(); }
+    toasts();
+    if (changed || body !== undefined) render(body !== undefined);
+  } catch { /* the app was closed */ }
+}
+
+function toasts() {
+  const newest = S.log.length ? S.log[0].t : 0;
+  if (seenLog !== null) {
+    for (const e of S.log.filter(e => e.t > seenLog).slice(0, 4).reverse()) {
+      const el = h("div", { className: "toast" + (e.key.endsWith("failed") ? " bad" : "") }, t("log_" + e.key, e.args));
+      document.getElementById("toasts").append(el);
+      setTimeout(() => el.remove(), 5000);
+    }
+  }
+  seenLog = Math.max(seenLog ?? 0, newest);
+}
+
+// Portrait from the EVE image server over the pilot's initials, which stay visible if it cannot load.
+function avatar(id, name = "") {
+  const box = h("span", { className: "av" }, name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase());
+  box.append(h("img", { alt: "", src: `https://images.evetech.net/characters/${id}/portrait?size=64`,
+    on: { load: () => box.classList.add("has") } }));
+  return box;
+}
+const key = name => S.settings.hotkeys[name] ? h("kbd", {}, S.settings.hotkeys[name]) : null;
+const toggle = (set, id) => { set.has(id) ? set.delete(id) : set.add(id); render(true); };
+const time = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const act = name => () => api("/api/action", { name });
+const stop = fn => e => { e.stopPropagation(); fn(); };
+
+function banner(ok) {
+  if (ok) {
+    return h("div", { className: "leader" }, avatar(S.boss.id, S.boss.name),
+      h("div", {}, h("div", { className: "mut" }, t("boss_auto")),
+        h("h1", {}, S.boss.name, h("span", { className: "tag" }, t("boss")))),
+      h("div", { className: "stat" },
+        h("div", {}, h("b", {}, S.members.length), h("span", { className: "mut" }, t("in_fleet"))),
+        h("div", {}, h("b", {}, S.suggested.length), h("span", { className: "mut" }, t("out"))),
+        h("div", {}, h("b", {}, S.running), h("span", { className: "mut" }, t("clients")))),
+      h("button", { className: "btn", title: "F5", on: { click: act("refresh") } }, t("refresh"), h("kbd", {}, "F5")));
+  }
+  // Not ready yet: show the three steps and the one button that moves things forward.
+  const logged = S.chars.length > 0;
+  const steps = [["setup_1", logged], ["setup_2", false], ["setup_3", false]];
+  return h("div", { className: "leader setup" },
+    h("div", {}, h("h1", {}, t("st_" + S.status)),
+      h("div", { className: "steps" }, steps.map(([k, done], i) =>
+        h("span", { className: done ? "done" : "" }, h("i", {}, done ? "✓" : i + 1), t(k))))),
+    h("div", { className: "stat" },
+      h("div", {}, h("b", {}, S.running), h("span", { className: "mut" }, t("clients")))),
+    S.status === "no_client_id" ? h("button", { className: "btn amber", on: { click: () => { tab = "settings"; render(true); } } }, t("tab_settings"))
+      : !logged ? h("button", { className: "btn amber", on: { click: () => api("/api/login", {}) } }, t("login"))
+        : h("button", { className: "btn amber", on: { click: act("refresh") } }, t("refresh"), h("kbd", {}, "F5")));
+}
+
+function fleetTab() {
+  const ok = S.status === "ok";
+  const inside = new Set(S.members.map(m => m.id));
+  for (const id of selIn) if (!inside.has(id)) selIn.delete(id);
+  const outside = new Set(S.suggested.map(p => p.id));
+  for (const id of selOut) if (!outside.has(id)) selOut.delete(id);
+  const free = S.suggested.filter(p => !p.pending);
+  const group = S.groups[S.settings.hotkey_group] || [];
+  const groupIn = group.filter(p => inside.has(p.id)).length;
+  const layout = S.settings.layout;
+
+  const tile = (cls, title, sub, action, on) => h("button", { className: "tile " + cls, disabled: !on, on: { click: act(action) } },
+    h("b", {}, title), h("span", {}, sub), key(action));
+  const quick = h("div", { className: "quick" },
+    tile("red", t("kick_group"), group.length ? t("q_group", { g: S.settings.hotkey_group, n: groupIn }) : t("q_kick_none"), "kick_group", ok && groupIn > 0),
+    tile("amber", t("q_back"), t("q_back_n", { n: S.back }), "invite_back", ok && S.back > 0),
+    tile("", t("q_all"), t("q_all_n", { n: free.length }), "invite_all", ok && free.length > 0),
+    tile("", t("q_layout"), layout || t("q_layout_none"), "apply_layout", ok && !!layout));
+
+  const groupName = h("input", { type: "text", placeholder: t("group_name"), maxLength: 40 });
+  const saveGroup = () => { if (groupName.value.trim()) { naming = false; api("/api/group", { name: groupName.value, ids: [...selIn] }); } };
+  groupName.addEventListener("keydown", e => { if (e.key === "Enter") saveGroup(); });
+  const members = h("div", { className: "card" },
+    h("div", { className: "head" },
+      h("h2", {}, t("members")), h("span", { className: "count" }, S.members.length),
+      h("span", { className: "sp" }),
+      Object.keys(S.groups).length > 0 && h("span", { className: "mut" }, t("select_label")),
+      Object.entries(S.groups).map(([name, pilots]) => h("button", { className: "chip", on: { click: () => {
+        for (const p of pilots) { if (inside.has(p.id)) selIn.add(p.id); else if (outside.has(p.id)) selOut.add(p.id); }
+        render(true);
+      } } }, name)),
+      h("button", { className: "chip", on: { click: () => { S.members.forEach(m => m.boss || selIn.add(m.id)); render(true); } } }, t("select_all"))),
+    selIn.size ? h("div", { className: "selbar" },
+      h("b", {}, t("selected", { n: selIn.size })),
+      naming ? [groupName, h("button", { className: "btn amber", on: { click: saveGroup } }, t("save")),
+        h("button", { className: "btn", on: { click: () => { naming = false; render(true); } } }, t("cancel"))]
+        : [h("span", { className: "sp" }),
+          h("button", { className: "btn red", on: { click: () => api("/api/kick", { ids: [...selIn] }) } }, t("kick_selected")),
+          h("button", { className: "btn", on: { click: () => { naming = true; render(true); document.querySelector(".selbar input").focus(); } } }, t("save_as_group")),
+          h("button", { className: "btn", on: { click: () => { selIn.clear(); render(true); } } }, t("clear"))])
+      : S.members.length > 1 && h("div", { className: "mut hint" }, t("select_hint")),
+    h("div", { className: "rows" },
+      S.members.length ? [...S.members].sort((a, b) => b.boss - a.boss || a.name.localeCompare(b.name)).map(m => h("div", {
+        className: "row" + (m.boss ? " bossrow" : " pick") + (selIn.has(m.id) ? " sel" : ""),
+        on: m.boss ? {} : { click: () => toggle(selIn, m.id) } },
+        h("span", { className: "cb" }), avatar(m.id, m.name),
+        h("span", { className: "n" }, m.name),
+        h("span", { className: "s" }, `${m.ship} · ${m.system}`),
+        m.boss && h("span", { className: "tag" }, t("boss")),
+        m.role !== "squad_member" && h("span", { className: "pill" }, t("role_" + m.role)),
+        !m.boss && h("button", { className: "mini", title: t("kick"), on: { click: stop(() => api("/api/kick", { ids: [m.id] })) } }, t("kick"))))
+        : h("div", { className: "empty" }, t(ok ? "no_members" : "no_fleet_yet"))));
+
+  const nameBox = h("input", { type: "text", placeholder: t("by_name"), style: "flex:1" });
+  const byName = () => { if (nameBox.value.trim()) api("/api/invite", { names: [nameBox.value] }); };
+  nameBox.addEventListener("keydown", e => { if (e.key === "Enter") byName(); });
+  const suggested = h("div", { className: "card" },
+    h("div", { className: "head" }, h("h2", {}, t("suggested")), h("span", { className: "count" }, S.suggested.length),
+      h("span", { className: "sp" }),
+      selOut.size > 0 && h("button", { className: "btn amber", disabled: !ok,
+        on: { click: () => api("/api/invite", { ids: [...selOut] }) } }, t("invite_selected") + ` (${selOut.size})`)),
+    h("div", { className: "rows", style: "max-height:300px" },
+      S.suggested.length ? S.suggested.map(p => h("div", {
+        className: "row pick" + (selOut.has(p.id) ? " sel" : ""), on: { click: () => toggle(selOut, p.id) } },
+        h("span", { className: "cb" }), avatar(p.id, p.name), h("span", { className: "n" }, p.name),
+        p.pending ? h("span", { className: "pill wait" }, t("waiting"))
+          : h("button", { className: "mini show", disabled: !ok, on: { click: stop(() => api("/api/invite", { ids: [p.id] })) } }, t("invite"))))
+        : h("div", { className: "empty" }, t("no_suggested"))),
+    h("div", { className: "bar" }, nameBox, h("button", { className: "btn", disabled: !ok, style: "flex:none", on: { click: byName } }, t("invite"))),
+    h("div", { className: "mut", style: "margin-top:10px" }, t("slot_hint")));
+
+  const log = h("div", { className: "card", style: "flex:1" },
+    h("div", { className: "head" }, h("h2", {}, t("activity"))),
+    h("div", { className: "log" }, S.log.length ? S.log.map(e => h("div",
+      { className: e.key.endsWith("failed") ? "bad" : "" }, h("i", {}, time(e.t)), t("log_" + e.key, e.args)))
+      : h("div", { className: "empty" }, t("no_activity"))));
+
+  return h("div", { className: "fleet" }, banner(ok), quick, members, h("div", { className: "col" }, suggested, log));
+}
+
+function groupsTab() {
+  const picked = [...selIn, ...selOut];
+  const ok = S.status === "ok";
+  const name = h("input", { type: "text", placeholder: t("group_name"), maxLength: 40 });
+  return h("div", { className: "page" },
+    h("div", { className: "card" },
+      h("div", { className: "head" }, h("h2", {}, t("tab_groups"))),
+      h("div", { className: "mut" }, t("groups_hint")),
+      h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !picked.length,
+        on: { click: () => name.value.trim() && api("/api/group", { name: name.value, ids: picked }) } },
+        t("save_group", { n: picked.length })))),
+    Object.keys(S.groups).length ? Object.entries(S.groups).map(([g, pilots]) => {
+      const used = S.settings.hotkey_group === g;
+      return h("div", { className: "card" + (used ? " used" : "") },
+        h("div", { className: "head" }, h("h2", {}, g), h("span", { className: "count" }, pilots.length),
+          used && h("span", { className: "pill" }, t("hotkey_group")),
+          h("span", { className: "sp" }),
+          h("button", { className: "btn red", disabled: !ok,
+            on: { click: () => api("/api/kick", { ids: pilots.map(p => p.id) }) } }, t("kick_group"), used && key("kick_group")),
+          h("button", { className: "btn amber", disabled: !ok,
+            on: { click: () => api("/api/invite", { ids: pilots.map(p => p.id) }) } }, t("invite_group"), used && key("invite_back"))),
+        h("div", { className: "chips" }, pilots.map(p => h("span", { className: "who" }, avatar(p.id, p.name), p.name))),
+        h("div", { className: "bar left" },
+          !used && h("button", { className: "btn", on: { click: () => api("/api/settings", { hotkey_group: g }) } }, t("use_hotkey")),
+          h("button", { className: "btn ghost", on: { click: () => api("/api/group", { name: g, ids: [] }) } }, t("delete"))));
+    }) : h("div", { className: "empty" }, t("no_groups")));
+}
+
+function layoutsTab() {
+  const name = h("input", { type: "text", placeholder: t("layout_name"), maxLength: 40 });
+  const ok = S.status === "ok";
+  return h("div", { className: "page" },
+    h("div", { className: "card" },
+      h("div", { className: "head" }, h("h2", {}, t("tab_layouts"))),
+      h("div", { className: "mut" }, t("layouts_hint")),
+      h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !ok,
+        on: { click: () => name.value.trim() && api("/api/layout", { name: name.value, do: "save" }) } },
+        t("save_layout")))),
+    Object.keys(S.layouts).length ? Object.entries(S.layouts).map(([n, l]) => {
+      const used = S.settings.layout === n;
+      return h("div", { className: "card" + (used ? " used" : "") },
+        h("div", { className: "head" }, h("h2", {}, n),
+          h("span", { className: "mut" }, t("layout_info", { n: l.pilots, w: l.wings, s: l.squads })),
+          used && h("span", { className: "pill" }, t("layout_active")),
+          h("span", { className: "sp" }),
+          h("button", { className: "btn amber", disabled: !ok,
+            on: { click: () => api("/api/layout", { name: n, do: "apply" }) } }, t("apply_layout"), used && key("apply_layout"))),
+        h("div", { className: "bar left" },
+          h("button", { className: "btn", on: { click: () => api("/api/settings", { layout: used ? "" : n }) } },
+            t(used ? "layout_off" : "layout_on")),
+          h("button", { className: "btn ghost", on: { click: () => api("/api/layout", { name: n, do: "delete" }) } }, t("delete"))));
+    }) : h("div", { className: "empty" }, t("no_layouts")));
+}
+
+let step = 0;
+function guide() {
+  const box = document.getElementById("guide");
+  if (S.settings.onboarded) { box.replaceChildren(); step = 0; return; }
+  const go = n => () => { step = n; render(true); };
+  const nav = (last) => h("div", { className: "bar" },
+    h("button", { className: "btn", on: { click: go(step - 1) } }, t("back")),
+    last ? h("button", { className: "btn red", on: { click: () => api("/api/settings", { onboarded: true }) } }, t("start"))
+      : h("button", { className: "btn red", on: { click: go(step + 1) } }, t("next")));
+  const cards = (keys, mark) => h("div", { className: "points" }, keys.map((k, i) =>
+    h("div", { className: "point" }, h("span", { className: "badge" + (mark ? " warn-badge" : "") }, mark || i + 1),
+      h("div", {}, h("b", {}, t(k + "_t")), h("p", {}, t(k))))));
+  const pages = [
+    () => [h("h1", {}, "Choose your language"), h("p", { className: "lead" }, "Выберите язык · 选择语言"),
+      h("div", { className: "bar" }, [["en", "English"], ["ru", "Русский"], ["zh", "中文"]].map(([code, label]) =>
+        h("button", { className: "btn big", on: { click: async () => { step = 1; await api("/api/settings", { lang: code }); } } }, label)))],
+    () => [h("h1", {}, t("g_how_title")), h("p", { className: "lead" }, t("g_how_lead")),
+      cards(["g_how_1", "g_how_2", "g_how_3", "g_how_4"]), nav()],
+    () => [h("h1", {}, t("g_rules_title")), h("p", { className: "lead" }, t("g_rules_lead")),
+      cards(["g_rule_1", "g_rule_2", "g_rule_3", "g_rule_4", "g_rule_5"], "!"), nav()],
+    () => [h("h1", {}, t("g_login_title")), h("p", { className: "lead" }, t("g_login_text")),
+      S.status === "no_client_id" && h("div", { className: "field" }, h("label", {}, t("client_id")),
+        h("input", { type: "text", style: "flex:1", on: { change: e => api("/api/settings", { client_id: e.target.value }) } })),
+      h("div", { className: "rows", style: "max-height:230px;margin:6px 0" }, S.chars.length ? S.chars.map(c =>
+        h("div", { className: "row" }, avatar(c.id, c.name), h("span", { className: "n" }, c.name), h("span", { className: "pill" }, t("logged_in"))))
+        : h("div", { className: "empty" }, t("g_login_none"))),
+      h("div", { className: "bar" }, h("button", { className: "btn amber", disabled: S.status === "no_client_id",
+        on: { click: () => api("/api/login", {}) } }, "+ " + t(S.chars.length ? "login_more" : "login"))),
+      nav()],
+    () => [h("h1", {}, t("g_done_title")), h("p", { className: "lead" }, t("g_done_lead")),
+      h("div", { className: "keys" }, ["kick_group", "invite_back", "invite_all", "apply_layout"].map(name =>
+        h("div", {}, hotkeyBox(name), h("span", {}, t("hk_" + name),
+          S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, " " + t("hotkey_failed")))))),
+      cards(["g_done_1", "g_done_3", "g_done_4"]), nav(true)],
+  ];
+  box.replaceChildren(h("div", { className: "shade" }, h("div", { className: "wizard" },
+    h("aside", {},
+      h("div", { className: "logo" }, "Pochven", h("b", {}, "FleetMaker")),
+      h("ol", {}, ["g_s1", "g_s2", "g_s3", "g_s4", "g_s5"].map((k, i) => h("li", {
+        className: i === step ? "on" : i < step ? "done" : "" }, h("span", {}, i < step ? "✓" : i + 1), step ? t(k) : I18N.en[k]))),
+      h("div", { className: "mut" }, t("g_side"))),
+    h("section", {}, pages[step]()))));
+}
+
+function historyTab() {
+  const box = h("input", { type: "text", placeholder: t("search"), value: search,
+    on: { input: e => { search = e.target.value; render(true); document.getElementById("q").focus(); } } });
+  box.id = "q";
+  const inside = new Set(S.members.map(m => m.id));
+  const rows = S.history.filter(p => p.name.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => b.last - a.last);
+  return h("div", { className: "page" }, h("div", { className: "card" },
+    h("div", { className: "head" }, h("h2", {}, t("tab_history")), h("span", { className: "mut" }, t("history_hint")),
+      h("span", { className: "sp" }), box,
+      h("button", { className: "btn", on: { click: () => api("/api/history_clear", {}) } }, t("clear_history"))),
+    h("div", { className: "rows" }, rows.length ? rows.map(p => h("div", { className: "row" },
+      avatar(p.id, p.name), h("span", { className: "n" }, p.name),
+      h("span", { className: "s" }, `${t("last_seen")}: ${new Date(p.last * 1000).toLocaleString()}`),
+      h("span", { className: "s" }, `${t("times")}: ${p.times}`),
+      inside.has(p.id) ? h("span", { className: "pill" }, t("role_squad_member"))
+        : h("button", { className: "btn", disabled: S.status !== "ok",
+          on: { click: () => api("/api/invite", { ids: [p.id] }) } }, t("invite"))))
+      : h("div", { className: "empty" }, t("no_history")))));
+}
+
+// Click the field, then press a key combination or a mouse button (middle, back, forward).
+function hotkeyBox(name) {
+  const mods = e => [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
+  const save = (e, combo) => { e.target.blur(); api("/api/settings", { hotkeys: { [name]: combo } }); };
+  const quiet = e => { if (e.button > 0) e.preventDefault(); };
+  return h("input", { type: "text", readOnly: true, className: "hk", value: S.settings.hotkeys[name], placeholder: t("press_keys"), on: {
+    keydown: e => {
+      e.preventDefault();
+      if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+      if (["Backspace", "Delete"].includes(e.key)) return save(e, "");
+      const k = e.code.replace(/^Key|^Digit/, "");
+      if (/^([A-Z0-9]|F\d{1,2}|Numpad\d)$/.test(k)) save(e, [...mods(e), k].join("+"));
+    },
+    mousedown: e => {
+      if (e.button === 0 || document.activeElement !== e.target) return;
+      e.preventDefault();
+      const button = { 1: "Mouse3", 3: "Mouse4", 4: "Mouse5" }[e.button];
+      if (button) save(e, [...mods(e), button].join("+"));
+    },
+    mouseup: quiet, auxclick: quiet, contextmenu: e => e.preventDefault(),
+  } });
+}
+
+function settingsTab() {
+  const set = (k, v) => api("/api/settings", { [k]: v });
+  const select = (k, options) => h("select", { on: { change: e => set(k, e.target.value) } },
+    options.map(([v, label]) => h("option", { value: v, selected: S.settings[k] === v }, label)));
+  return h("div", { className: "page" },
+    h("div", { className: "card" },
+      h("div", { className: "head" }, h("h2", {}, t("characters")), h("span", { className: "sp" }),
+        h("button", { className: "btn red", disabled: S.status === "no_client_id",
+          on: { click: () => api("/api/login", {}) } }, "+ " + t("login"))),
+      h("div", { className: "mut", style: "margin-bottom:10px" }, t("characters_hint")),
+      h("div", { className: "rows" }, S.chars.length ? S.chars.map(c => h("div", { className: "row" }, avatar(c.id, c.name),
+        h("span", { className: "n" }, c.name), c.expired && h("span", { className: "warn" }, t("expired")),
+        S.boss && S.boss.id === c.id && h("span", { className: "tag" }, t("boss")),
+        h("button", { className: "btn ghost", on: { click: () => api("/api/logout", { id: c.id }) } }, t("remove"))))
+        : h("div", { className: "empty" }, t("g_login_none")))),
+    h("div", { className: "card" },
+      h("div", { className: "head" }, h("h2", {}, t("hotkeys"))),
+      h("div", { className: "mut" }, t("hotkeys_hint")),
+      ["kick_group", "invite_back", "invite_all", "apply_layout"].map(name => h("div", { className: "field" },
+        h("label", {}, t("hk_" + name)), hotkeyBox(name),
+        S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, t("hotkey_failed")))),
+      h("div", { className: "field" }, h("label", {}, t("hotkey_group")),
+        select("hotkey_group", [["", t("none")], ...Object.keys(S.groups).map(g => [g, g])]))),
+    h("div", { className: "card" },
+      h("div", { className: "head" }, h("h2", {}, t("app"))),
+      h("div", { className: "field" }, h("label", {}, t("boss_position")),
+        select("boss_position", [["wing", t("pos_wing")], ["squad", t("pos_squad")], ["none", t("pos_none")]])),
+      h("div", { className: "field" }, h("label", {}, t("layout_active")),
+        select("layout", [["", t("none")], ...Object.keys(S.layouts).map(g => [g, g])])),
+      h("div", { className: "field" }, h("label", {}, t("client_id")),
+        h("input", { type: "text", value: S.settings.client_id, style: "flex:1",
+          on: { change: e => set("client_id", e.target.value) } })),
+      h("div", { className: "bar left" },
+        h("button", { className: "btn ghost", on: { click: () => api("/api/quit", {}) } }, t("quit")))));
+}
+
+function render(force) {
+  if (!S) return;
+  // A background update must not wipe a field the user is typing in; it is retried on the next poll.
+  if (!force && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) { lastJson = ""; return; }
+  lang = I18N[S.settings.lang] ? S.settings.lang
+    : ({ ru: "ru", zh: "zh" })[navigator.language.slice(0, 2)] || "en";
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-tab]").forEach(el => el.classList.toggle("on", el.dataset.tab === tab));
+  document.querySelectorAll("[data-lang]").forEach(el => el.classList.toggle("on", el.dataset.lang === lang));
+  const scroll = [...view.querySelectorAll(".rows, .log")].map(el => el.scrollTop);
+  view.replaceChildren({ fleet: fleetTab, groups: groupsTab, layouts: layoutsTab, history: historyTab,
+    settings: settingsTab }[tab]());
+  view.querySelectorAll(".rows, .log").forEach((el, i) => { el.scrollTop = scroll[i] || 0; });
+  guide();
+}
+
+document.querySelectorAll("[data-tab]").forEach(el =>
+  el.addEventListener("click", () => { tab = el.dataset.tab; naming = false; render(true); }));
+document.querySelectorAll("[data-lang]").forEach(el =>
+  el.addEventListener("click", () => api("/api/settings", { lang: el.dataset.lang })));
+document.getElementById("help").addEventListener("click", () => api("/api/settings", { onboarded: false }));
+document.addEventListener("keydown", e => { if (e.key === "F5") { e.preventDefault(); api("/api/action", { name: "refresh" }); } });
+api("/api/state");
+setInterval(() => api("/api/state"), 2000);
