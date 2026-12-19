@@ -6,6 +6,8 @@ from .esi import DEFAULT_CLIENT_ID, EsiError
 
 PENDING_SECONDS = 120
 LOG_SIZE = 100
+# Fleet limits of the game: 256 pilots, 25 wings, 25 squads per wing (a squad may hold the whole fleet).
+MAX_PILOTS, MAX_WINGS, MAX_SQUADS = 256, 25, 25
 PLAIN = {"role": "squad_member"}
 
 
@@ -105,6 +107,17 @@ class Desk:
                         self.d["names"][str(cache[n])] = n
                 self.store.save()
         return {cache[n]: n for n in names if cache.get(n)}
+
+    def set_folder(self, name, ids, old=""):
+        """Save a folder of pilots under a name; no pilots deletes it. `old` is its name before a rename."""
+        with self.lock:
+            name = name.strip()[:40]
+            self.d["folders"].pop(old, None)
+            if ids and name:
+                self.d["folders"][name] = [int(i) for i in dict.fromkeys(ids)]
+            else:
+                self.d["folders"].pop(name, None)
+            self.store.save()
 
     # --- reading the fleet ---
     def refresh(self):
@@ -232,11 +245,11 @@ class Desk:
     def set_layout(self, name, squads, pilots):
         """Store a layout drawn in the designer. Seats that do not exist in it are dropped."""
         roles = ("fleet_commander", "wing_commander", "squad_commander", "squad_member")
-        squads = [max(1, min(int(n), 50)) for n in squads][:25] or [1]
+        squads = [max(1, min(int(n), MAX_SQUADS)) for n in squads][:MAX_WINGS] or [1]
         kept = {}
         for p in pilots:
             wing, squad = int(p.get("wing", 0)), int(p.get("squad", 0))
-            if p["role"] in roles and 0 <= wing < len(squads) and 0 <= squad < squads[wing]:
+            if p["role"] in roles and 0 <= wing < len(squads) and 0 <= squad < squads[wing] and len(kept) < MAX_PILOTS:
                 kept[int(p["id"])] = {"id": int(p["id"]), "role": p["role"], "wing": wing, "squad": squad}
         with self.lock:
             if not name:
@@ -397,9 +410,12 @@ class Desk:
                 "history": [{"id": int(c), **h} for c, h in self.d["history"].items()],
                 "groups": {g: [{"id": c, "name": self.name(c)} for c in ids]
                            for g, ids in self.d["groups"].items()},
+                "folders": {f: [{"id": c, "name": self.name(c)} for c in ids]
+                            for f, ids in self.d["folders"].items()},
                 "layouts": {n: {"squads": v["squads"],
                                 "pilots": [dict(p, name=self.name(p["id"])) for p in v["pilots"]]}
                             for n, v in self.d["layouts"].items()},
+                "known": [{"id": i, "name": n} for n, i in self.d["ids"].items() if i],
                 "chars": [{"id": int(c), "name": v["name"], "expired": int(c) in self.expired}
                           for c, v in self.d["chars"].items()],
                 "settings": self.d["settings"],

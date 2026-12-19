@@ -152,6 +152,10 @@ input.hk:hover { border-color: var(--amber); }
 .ph { color: #a3908a99; font-size: 12px; }
 .who.drag { cursor: grab; background: #2a1b1c; border: 1px solid var(--line); user-select: none; }
 .who.drag:hover { border-color: var(--amber); }
+.who.pick { cursor: pointer; }
+.who.folder { padding-left: 10px; color: var(--amber); font-weight: 600; }
+.who.folder .fi { display: inline-flex; }
+.folders { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .x { border: 0; background: none; color: var(--mut); font-size: 16px; line-height: 1; padding: 0 2px; }
 .x:hover { color: #ff8a80; }
 .poolrows { margin-top: 10px; flex: 1; align-items: flex-start; }

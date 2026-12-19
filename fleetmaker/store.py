@@ -10,7 +10,8 @@ from pathlib import Path
 DEFAULTS = {
     "chars": {},     # character id -> {"name", "refresh"}
     "history": {},   # character id -> {"name", "last", "times"}
-    "groups": {},    # group name -> [character ids]
+    "groups": {},    # group name -> [character ids], for kicking and inviting
+    "folders": {},   # folder name -> [character ids], for planning layouts
     "layouts": {},   # layout name -> {"squads": [squads per wing], "pilots": [{"id", "role", "wing", "squad"}]}
     "names": {},     # id -> name cache (characters, ships, systems)
     "ids": {},       # character name -> id cache (0 = not a character)

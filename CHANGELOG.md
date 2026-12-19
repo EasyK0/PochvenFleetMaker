@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - 2026-12-19
+
+- Folders: a new tab with named sets of pilots for planning. A folder can hold any character the app knows, or one added by name.
+- Layout designer: drag a whole folder into a squad, or click it to add it to the marked squad.
+- Layout designer keeps the fleet limits of the game: 256 pilots, 25 wings, 25 squads per wing.
+- Characters looked up by name are remembered and offered again.
+
 ## [0.4.0] - 2026-12-19
 
 - Layout designer: build a layout without a fleet. Add wings and squads, drag pilots into seats and commander seats, or click a squad and then click pilots.

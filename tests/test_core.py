@@ -162,3 +162,20 @@ def test_designed_layout_is_applied(desk):
     seats = {r["character_id"]: (r["role"], r["wing_id"], r["squad_id"]) for r in desk.esi.rows}
     assert seats[1001] == ("wing_commander", 11, -1)
     assert desk.esi.invites == [{"role": "squad_member", "wing_id": 11, "squad_id": 111, "character_id": 1015}]
+
+
+def test_folder_keeps_any_known_pilot_and_can_be_renamed(desk):
+    found = desk.resolve(["Tala Wynn"])  # every name the app has looked up is offered for folders
+    assert {"id": next(iter(found)), "name": "Tala Wynn"} in desk.state()["known"]
+    desk.set_folder("Friends", [*found, *found, 1003])
+    assert desk.d["folders"] == {"Friends": [*found, 1003]}
+    desk.set_folder("Friends pack", [1003], old="Friends")
+    assert desk.state()["folders"] == {"Friends pack": [{"id": 1003, "name": "Dara Voss"}]}
+    desk.set_folder("Friends pack", [])
+    assert desk.d["folders"] == {} and "Out 8" in desk.d["groups"]  # groups are a separate list
+
+
+def test_designed_layout_keeps_the_game_limits(desk):
+    desk.set_layout("Huge", [99] * 40, [{"id": 5000 + i, "role": "squad_member", "wing": 24, "squad": 24} for i in range(300)])
+    layout = desk.d["layouts"]["Huge"]
+    assert layout["squads"] == [25] * 25 and len(layout["pilots"]) == 256
