@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.1] - 2026-12-19
+
+Lower resource use.
+
+- The window asks for updates every 2 s only while it is visible, and every 30 s while minimised or covered; an unchanged state is answered with an empty reply.
+- The fleet is read from ESI every 5 s only while the window is visible or an invite is waiting, otherwise every 30 s. Hotkeys read it again first when their data is older than 5 s.
+- Unchanged member lists are not downloaded again (ETag).
+- No endless animations.
+
 ## [0.3.0] - 2026-12-19
 
 - Fleet screen: four quick actions on top (kick group, invite back, invite all running, arrange layout).

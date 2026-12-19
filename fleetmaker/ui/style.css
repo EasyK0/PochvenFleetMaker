@@ -51,8 +51,7 @@ h2 { font-size: 15px; }
 kbd { background: #00000059; border-radius: 5px; padding: 2px 6px; font: 700 11px Consolas, monospace; margin-left: 8px; }
 .tag { background: var(--amber); color: #111; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 5px; vertical-align: middle; margin-left: 8px; letter-spacing: .04em; }
 .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 20px; background: #f0a04b22; color: var(--amber); white-space: nowrap; }
-.pill.wait::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); margin-right: 6px; animation: pulse 1.2s infinite; }
-@keyframes pulse { 50% { opacity: .25; } }
+.pill.wait::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); margin-right: 6px; }
 .chip { padding: 5px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--row); font-size: 12px; font-weight: 600; color: var(--dim); }
 .chip:hover { border-color: var(--amber); color: #fff; }
 .bar { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

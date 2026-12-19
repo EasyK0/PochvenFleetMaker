@@ -126,3 +126,25 @@ def test_invite_uses_the_active_layout_seat(desk):
     desk.kick([1005])
     desk.action("invite_back")
     assert desk.esi.invites == [{"role": "squad_member", "wing_id": 10, "squad_id": 101, "character_id": 1005}]
+
+
+def test_updates_slow_down_when_nobody_is_watching(desk):
+    clock = [1000.0]
+    desk.now = lambda: clock[0]
+    desk.watching = False
+    desk.next_poll = 0
+    desk.poll()
+    assert desk.next_poll == 1030
+    desk.watching = True
+    desk.next_poll = 0
+    desk.poll()
+    assert desk.next_poll == 1005
+
+
+def test_hotkey_reads_the_fleet_again_when_its_data_is_old(desk):
+    clock = [1000.0]
+    desk.now = lambda: clock[0]
+    desk.loaded_at = 900
+    desk.esi.rows = [r for r in desk.esi.rows if r["character_id"] != 1004]  # left in game since the last look
+    desk.action("kick_group")
+    assert desk.last_kicked == list(range(1005, 1012))

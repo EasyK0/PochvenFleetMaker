@@ -1,4 +1,5 @@
 """Local web server: serves the interface and a small JSON API on 127.0.0.1 only."""
+import hashlib
 import json
 import os
 import threading
@@ -107,7 +108,13 @@ def make_server(app):
             pass
 
         def send(self, status, body, kind="application/json"):
+            if kind == "application/json":
+                version = hashlib.md5(body).hexdigest()[:12]
+                if self.command == "GET" and f"v={version}" == urllib.parse.urlparse(self.path).query:
+                    status, body = 204, b""  # the page already has exactly this state
             self.send_response(status)
+            if kind == "application/json":
+                self.send_header("X-State", version)
             self.send_header("Content-Type", kind + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")

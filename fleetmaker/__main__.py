@@ -52,7 +52,8 @@ def main():
     if "--no-window" not in sys.argv:
         open_window()
     while True:
-        time.sleep(2)
+        desk.watching = time.time() - app.last_seen < 10
+        time.sleep(2 if desk.watching else 5)
         desk.poll()
         # Quit when the window is closed and no game client is left to press hotkeys for.
         if time.time() - app.last_seen > IDLE_SECONDS and not desk.running:

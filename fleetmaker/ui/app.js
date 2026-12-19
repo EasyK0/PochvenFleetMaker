@@ -1,5 +1,5 @@
 "use strict";
-let S = null, tab = "fleet", lang = "en", search = "", lastJson = "", seenLog = null, naming = false;
+let S = null, tab = "fleet", lang = "en", search = "", version = "", stale = false, seenLog = null, naming = false;
 const selIn = new Set(), selOut = new Set();
 const view = document.getElementById("view");
 
@@ -22,15 +22,15 @@ async function api(path, body) {
     headers: { "Content-Type": "application/json", "X-FleetMaker": "1" },
   };
   try {
-    const r = await fetch(path, opt);
+    // A plain poll names the state the page already shows and gets an empty 204 if nothing changed.
+    const r = await fetch(body === undefined ? `${path}?v=${version}` : path, opt);
+    if (r.status === 204) { if (stale) render(false); return; }
     if (!r.ok) return;
-    const text = await r.text();
-    const changed = text !== lastJson;
-    lastJson = text;
-    S = JSON.parse(text);
+    version = r.headers.get("X-State") || "";
+    S = await r.json();
     if (path === "/api/kick" || path === "/api/invite") { selIn.clear(); selOut.clear(); }
     toasts();
-    if (changed || body !== undefined) render(body !== undefined);
+    render(body !== undefined);
   } catch { /* the app was closed */ }
 }
 
@@ -338,6 +338,7 @@ function settingsTab() {
       h("div", { className: "field" }, h("label", {}, t("client_id")),
         h("input", { type: "text", value: S.settings.client_id, style: "flex:1",
           on: { change: e => set("client_id", e.target.value) } })),
+      h("div", { className: "mut" }, t("bg_hint")),
       h("div", { className: "bar left" },
         h("button", { className: "btn ghost", on: { click: () => api("/api/quit", {}) } }, t("quit")))));
 }
@@ -345,7 +346,8 @@ function settingsTab() {
 function render(force) {
   if (!S) return;
   // A background update must not wipe a field the user is typing in; it is retried on the next poll.
-  if (!force && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) { lastJson = ""; return; }
+  if (!force && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) { stale = true; return; }
+  stale = false;
   lang = I18N[S.settings.lang] ? S.settings.lang
     : ({ ru: "ru", zh: "zh" })[navigator.language.slice(0, 2)] || "en";
   document.documentElement.lang = lang;
@@ -365,5 +367,12 @@ document.querySelectorAll("[data-lang]").forEach(el =>
   el.addEventListener("click", () => api("/api/settings", { lang: el.dataset.lang })));
 document.getElementById("help").addEventListener("click", () => api("/api/settings", { onboarded: false }));
 document.addEventListener("keydown", e => { if (e.key === "F5") { e.preventDefault(); api("/api/action", { name: "refresh" }); } });
+// Poll every 2 s while the window is visible, and only every 30 s while it is minimised or covered.
+let timer;
+function poll() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => { await api("/api/state"); poll(); }, document.hidden ? 30000 : 2000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) api("/api/state"); poll(); });
 api("/api/state");
-setInterval(() => api("/api/state"), 2000);
+poll();

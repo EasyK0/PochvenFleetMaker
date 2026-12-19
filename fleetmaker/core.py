@@ -28,6 +28,8 @@ class Desk:
         self.last_kicked = []
         self.log = []
         self.next_poll = 0
+        self.loaded_at = 0
+        self.watching = True    # is the window open and visible; the main loop keeps this up to date
 
     # --- helpers ---
     def client_id(self):
@@ -130,12 +132,16 @@ class Desk:
             self.status = status
 
     def poll(self):
-        """Cheap periodic update: only the known boss is asked, at a pace the rate limit allows."""
+        """Cheap periodic update: only the known boss is asked, and rarely while nobody is looking."""
         with self.lock:
             self.running = self.resolve(self.list_clients())
-            if not self.boss or self.now() < self.next_poll:
-                return
-            self.next_poll = self.now() + max(5, self.esi.token_cost * 3)
+            if self.boss and self.now() >= self.next_poll:
+                self._fetch()
+
+    def _fetch(self):
+        with self.lock:
+            busy = self.watching or self.pending
+            self.next_poll = self.now() + max(5 if busy else 30, self.esi.token_cost * 3)
             try:
                 rows = self.esi.members(self.fleet_id, self.token(self.boss))
             except EsiError as e:
@@ -151,6 +157,7 @@ class Desk:
         ids = {m["character_id"] for m in rows}
         self._learn_names(ids | {m["ship_type_id"] for m in rows} | {m["solar_system_id"] for m in rows})
         self.boss, self.fleet_id, self.members, self.status = boss, fleet_id, rows, "ok"
+        self.loaded_at = self.now()
         if new_fleet:
             self.say("boss_found", name=self.name(boss))
         for cid in ids - before:
@@ -339,8 +346,12 @@ class Desk:
         return [c for c in self.last_kicked if c not in inside] or [c for c in group if c not in inside]
 
     def action(self, name):
-        """Hotkey actions."""
+        """Hotkey actions. They act on fresh data even if the background updates are in slow mode."""
         with self.lock:
+            if name != "refresh":
+                self.running = self.resolve(self.list_clients())
+                if self.boss and self.now() - self.loaded_at > 5:
+                    self._fetch()
             if name == "kick_group":
                 self.kick(self.d["groups"].get(self.d["settings"]["hotkey_group"], []))
             elif name == "invite_back":

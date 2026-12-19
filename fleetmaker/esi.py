@@ -39,9 +39,12 @@ def _window_seconds(limit):
 class Esi:
     def __init__(self):
         self.token_cost = 0  # seconds per rate-limit token, learned from response headers
+        self.cache = {}      # url -> (ETag, raw body), so an unchanged answer is not sent again
 
-    def _call(self, method, url, token=None, body=None, form=None):
+    def _call(self, method, url, token=None, body=None, form=None, cached=False):
         headers = dict(HEADERS)
+        if cached and url in self.cache:
+            headers["If-None-Match"] = self.cache[url][0]
         data = None
         if form is not None:
             data = urllib.parse.urlencode(form).encode()
@@ -58,7 +61,11 @@ class Esi:
                 limit = resp.headers.get("X-Ratelimit-Limit")
                 if limit and url.startswith(ESI + "/fleets"):
                     self.token_cost = _window_seconds(limit)
+                if cached and resp.headers.get("ETag"):
+                    self.cache = {url: (resp.headers["ETag"], raw)}
         except urllib.error.HTTPError as e:
+            if e.code == 304 and url in self.cache:
+                return json.loads(self.cache[url][1])
             raw = e.read()
             try:
                 info = json.loads(raw)
@@ -112,7 +119,7 @@ class Esi:
             raise
 
     def members(self, fleet_id, token):
-        return self._call("GET", f"{ESI}/fleets/{fleet_id}/members", token)
+        return self._call("GET", f"{ESI}/fleets/{fleet_id}/members", token, cached=True)
 
     def wings(self, fleet_id, token):
         return self._call("GET", f"{ESI}/fleets/{fleet_id}/wings", token)

@@ -1,5 +1,6 @@
 const I18N = {
   en: {
+    bg_hint: "To save memory you can close this window. Hotkeys keep working as long as a game client is running. Run start.bat to open the window again.",
     guide: "Guide", setup_1: "Log in a fleet commander", setup_2: "Form a fleet in game", setup_3: "Press Refresh",
     q_group: "{g} · {n} in fleet", q_kick_none: "Select pilots and save a group first",
     q_back: "Invite back", q_back_n: "{n} pilots to bring back", q_all: "Invite all running", q_all_n: "{n} clients not in fleet",
@@ -69,6 +70,7 @@ const I18N = {
     log_kick_failed: "Kick failed for {name}: {error}", log_action_failed: "Action failed: {error}",
   },
   ru: {
+    bg_hint: "Чтобы сэкономить память, это окно можно закрыть. Горячие клавиши продолжают работать, пока запущен хотя бы один клиент игры. Запустите start.bat, чтобы снова открыть окно.",
     guide: "Инструкция", setup_1: "Войдите командиром флота", setup_2: "Создайте флот в игре", setup_3: "Нажмите «Обновить»",
     q_group: "{g} · во флоте: {n}", q_kick_none: "Сначала выберите пилотов и сохраните группу",
     q_back: "Вернуть во флот", q_back_n: "пилотов к возврату: {n}", q_all: "Пригласить все клиенты", q_all_n: "клиентов вне флота: {n}",
@@ -138,6 +140,7 @@ const I18N = {
     log_kick_failed: "Не удалось кикнуть {name}: {error}", log_action_failed: "Действие не выполнено: {error}",
   },
   zh: {
+    bg_hint: "为了节省内存，可以关闭这个窗口。只要有游戏客户端在运行，快捷键就继续有效。再次运行 start.bat 即可重新打开窗口。",
     guide: "使用引导", setup_1: "登录舰队指挥官", setup_2: "在游戏内组建舰队", setup_3: "点击“刷新”",
     q_group: "{g} · {n} 人在舰队", q_kick_none: "请先选择飞行员并保存分组",
     q_back: "重新邀请", q_back_n: "{n} 名飞行员待拉回", q_all: "邀请全部客户端", q_all_n: "{n} 个客户端不在舰队",
