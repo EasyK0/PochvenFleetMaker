@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.3] - 2026-12-19
+
+- The first-run guide now covers the layout designer, folders, adding any character by name and the fleet limits of the game.
+- Texts no longer point to start.bat, which the installed app does not have.
+
 ## [0.5.2] - 2026-12-19
 
 - Windows installer and a portable zip are attached to every release. Python is no longer needed to run the app.

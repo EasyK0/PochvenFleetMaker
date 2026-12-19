@@ -445,7 +445,7 @@ function guide() {
       h("div", { className: "bar" }, [["en", "English"], ["ru", "Русский"], ["zh", "中文"]].map(([code, label]) =>
         h("button", { className: "btn big", on: { click: async () => { step = 1; await api("/api/settings", { lang: code }); } } }, label)))],
     () => [h("h1", {}, t("g_how_title")), h("p", { className: "lead" }, t("g_how_lead")),
-      cards(["g_how_1", "g_how_2", "g_how_3", "g_how_4"]), nav()],
+      cards(["g_how_1", "g_how_2", "g_how_3", "g_how_4", "g_how_5"]), nav()],
     () => [h("h1", {}, t("g_rules_title")), h("p", { className: "lead" }, t("g_rules_lead")),
       cards(["g_rule_1", "g_rule_2", "g_rule_3", "g_rule_4", "g_rule_5"], "!"), nav()],
     () => [h("h1", {}, t("g_login_title")), h("p", { className: "lead" }, t("g_login_text")),
