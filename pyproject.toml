@@ -1,6 +1,6 @@
 [project]
 name = "fleetmaker"
-version = "0.5.4"
+version = "0.5.5"
 description = "Invite and kick your EVE Online fleet members from a desktop app, through the official ESI API"
 requires-python = ">=3.11"
 license = { text = "MIT" }

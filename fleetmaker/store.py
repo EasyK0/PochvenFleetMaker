@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 import sys
+import time
 from ctypes import wintypes
 from pathlib import Path
 
@@ -22,8 +23,9 @@ DEFAULTS = {
         "client_id": "",
         "boss_position": "wing",  # wing | squad | none
         "hotkey_group": "",
-        "hotkeys": {"kick_group": "Ctrl+Alt+K", "invite_back": "Ctrl+Alt+B", "invite_all": "Ctrl+Alt+I",
-                    "apply_layout": "Ctrl+Alt+L"},
+        # Not Ctrl+Alt: on many keyboards AltGr is Ctrl+Alt, so Ctrl+Alt+L would also catch AltGr+L ("ł").
+        "hotkeys": {"kick_group": "Ctrl+Shift+K", "invite_back": "Ctrl+Shift+B", "invite_all": "Ctrl+Shift+I",
+                    "apply_layout": "Ctrl+Shift+L"},
     },
 }
 
@@ -51,16 +53,28 @@ class Store:
         self.path = Path(path) if path else base / "data.json"
         self.data = json.loads(json.dumps(DEFAULTS))
         if self.path.exists():
-            saved = json.loads(self.path.read_text("utf-8"))
+            try:
+                saved = json.loads(self.path.read_text("utf-8"))
+            except ValueError:
+                saved = None
+            if not isinstance(saved, dict):  # unreadable (cut off by a power loss, edited by hand): keep a copy
+                self.path.replace(self.path.with_name(f"data.broken-{int(time.time())}.json"))
+                saved = {}
+            # A value of the wrong kind (for example null) falls back to its default instead of crashing later.
+            saved = {k: v for k, v in saved.items() if k not in DEFAULTS or isinstance(v, type(DEFAULTS[k]))}
             settings = {**self.data["settings"], **saved.get("settings", {})}
-            settings["hotkeys"] = {**DEFAULTS["settings"]["hotkeys"], **settings.get("hotkeys", {})}
+            hotkeys = settings.get("hotkeys")
+            settings["hotkeys"] = {**DEFAULTS["settings"]["hotkeys"], **(hotkeys if isinstance(hotkeys, dict) else {})}
             self.data.update(saved)
             self.data["settings"] = settings
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, ensure_ascii=False), "utf-8")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.data, ensure_ascii=False))
+            f.flush()
+            os.fsync(f.fileno())  # on disk before it replaces the old file, so a power loss leaves one of the two
         tmp.replace(self.path)
 
     @staticmethod

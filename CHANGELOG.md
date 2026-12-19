@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.5] - 2026-12-19
+
+- The app starts even when its data file was saved on another PC or Windows account: such logins show as expired and can be logged in again. Before, it closed on every start.
+- A data file that cannot be read (for example after a power loss) no longer stops the app from starting; a copy of it is kept next to it. Data is written to disk before it replaces the old file.
+- New default hotkeys Ctrl+Shift+K, B, I and L. Ctrl+Alt is AltGr on many keyboards, so Ctrl+Alt+L also fired when typing "ł". Hotkeys you set yourself are kept, with a warning for Ctrl+Alt with a letter.
+- Warnings for a letter with only Shift (it takes capital letters from every program) and for numpad hotkeys (they need NumLock on).
+- A pilot kicked a moment ago no longer shows up as joined again, and the kick no longer adds to their count in History.
+- When the EVE servers do not answer during a refresh, the known fleet is kept; with no fleet known the app says the servers do not answer instead of "no fleet".
+- When ESI asks to slow down, the app waits a minute instead of asking again at once.
+- An invite to a commander seat of the layout that is already taken falls back to a plain invite.
+- Saved data can no longer be written by two parts of the app at the same moment.
+- A layout saved from a fleet without wings opens and works in the designer.
+- The window no longer jumps back to an older state for a moment after an action.
+- The local API checks what it is sent and changes nothing on a bad request; a login error shows a message instead of an empty page.
+
 ## [0.5.4] - 2026-12-19
 
 - Opening the app again while it runs now only shows its window. Before, a second copy started and both wrote the same data file, which could log characters out.

@@ -1,6 +1,7 @@
 "use strict";
 let S = null, tab = "fleet", lang = "en", search = "", version = "", stale = false, seenLog = null, naming = false;
 const selIn = new Set(), selOut = new Set();
+let sent = 0, lastChange = 0;  // numbers of the requests, to drop a poll answer that is older than a change
 const view = document.getElementById("view");
 
 const t = (key, args = {}) =>
@@ -21,9 +22,13 @@ async function api(path, body) {
     method: "POST", body: JSON.stringify(body),
     headers: { "Content-Type": "application/json", "X-FleetMaker": "1" },
   };
+  const no = ++sent;
+  if (body !== undefined) lastChange = no;
   try {
     // A plain poll names the state the page already shows and gets an empty 204 if nothing changed.
     const r = await fetch(body === undefined ? `${path}?v=${version}` : path, opt);
+    // A poll sent before a change may answer after it: its older state must not replace the newer one.
+    if (body === undefined && no < lastChange) return;
     if (r.status === 204) { if (stale) render(false); return; }
     if (!r.ok) return;
     version = r.headers.get("X-State") || "";
@@ -245,7 +250,8 @@ function put(id, to) {
 function openDesigner(name) {
   const l = S.layouts[name];
   ed = { old: name || "", name: name || "", fc: null, extra: new Map(), q: "", target: { w: 0, s: 0 },
-    wings: (l ? l.squads : [1]).map(n => ({ wc: null, squads: Array.from({ length: n }, () => ({ sc: null, members: [] })) })) };
+    // At least one wing with one squad, also for a layout saved from a fleet that had none.
+    wings: (l && l.squads.length ? l.squads : [1]).map(n => ({ wc: null, squads: Array.from({ length: Math.max(1, n) }, () => ({ sc: null, members: [] })) })) };
   for (const p of l ? l.pilots : []) {
     ed.extra.set(p.id, p.name);
     put(p.id, { kind: { fleet_commander: "fc", wing_commander: "wc", squad_commander: "sc" }[p.role] || "m", w: p.wing, s: p.squad });
@@ -470,7 +476,7 @@ function guide() {
       h("div", { className: "keys" }, ["kick_group", "invite_back", "invite_all", "apply_layout"].map(name =>
         h("div", {}, hotkeyBox(name), h("span", {}, t("hk_" + name),
           S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, " " + t("hotkey_failed")),
-          bareKey(name) && h("span", { className: "warn" }, " " + t("hotkey_bare")))))),
+          hotkeyWarn(name) && h("span", { className: "warn" }, " " + t(hotkeyWarn(name))))))),
       cards(["g_done_1", "g_done_3", "g_done_4"]), nav(true)],
   ];
   box.replaceChildren(h("div", { className: "shade" }, h("div", { className: "wizard" },
@@ -503,8 +509,15 @@ function historyTab() {
       : h("div", { className: "empty" }, t("no_history")))));
 }
 
-// A letter or digit alone is taken from every program while the app runs, game chat included.
-const bareKey = name => /^[A-Z0-9]$/i.test(S.settings.hotkeys[name] || "");
+// Hotkeys that work but get in the way: a letter alone or with Shift is taken from every program (game chat
+// included), Ctrl+Alt is AltGr on many keyboards (Ctrl+Alt+L also catches "ł"), numpad keys need NumLock on.
+function hotkeyWarn(name) {
+  const k = S.settings.hotkeys[name] || "";
+  if (/^(Shift\+)?[A-Z0-9]$/i.test(k)) return "hotkey_bare";
+  if (/^Ctrl\+Alt\+[A-Z0-9]$/i.test(k)) return "hotkey_altgr";
+  if (/Numpad\d$/i.test(k)) return "hotkey_numlock";
+  return null;
+}
 
 // Click the field, then press a key combination or a mouse button (middle, back, forward).
 function hotkeyBox(name) {
@@ -550,7 +563,7 @@ function settingsTab() {
       ["kick_group", "invite_back", "invite_all", "apply_layout"].map(name => h("div", { className: "field" },
         h("label", {}, t("hk_" + name)), hotkeyBox(name),
         S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, t("hotkey_failed")),
-        bareKey(name) && h("span", { className: "warn" }, t("hotkey_bare")))),
+        hotkeyWarn(name) && h("span", { className: "warn" }, t(hotkeyWarn(name))))),
       h("div", { className: "field" }, h("label", {}, t("hotkey_group")),
         select("hotkey_group", [["", t("none")], ...Object.keys(S.groups).map(g => [g, g])]))),
     h("div", { className: "card" },

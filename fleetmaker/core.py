@@ -5,10 +5,17 @@ import time
 from .esi import DEFAULT_CLIENT_ID, EsiError
 
 PENDING_SECONDS = 120
+# ESI keeps the member list for 5 s, so a kicked pilot may still be listed for a moment.
+KICKED_SECONDS = 10
 LOG_SIZE = 100
 # Fleet limits of the game: 256 pilots, 25 wings, 25 squads per wing (a squad may hold the whole fleet).
 MAX_PILOTS, MAX_WINGS, MAX_SQUADS = 256, 25, 25
 PLAIN = {"role": "squad_member"}
+
+
+def temporary(error):
+    """No answer, too many requests or a server fault: worth trying again later, nothing is wrong with the fleet."""
+    return error.status in (0, 420, 429) or error.status >= 500
 
 
 class Desk:
@@ -28,6 +35,7 @@ class Desk:
         self.running = {}       # character id -> name, from running clients
         self.pending = {}       # character id -> time of the invite
         self.last_kicked = []
+        self.kicked_at = {}     # character id -> time of the kick
         self.log = []
         self.next_poll = 0
         self.loaded_at = 0
@@ -50,7 +58,12 @@ class Desk:
             return cached[0]
         char = self.d["chars"][str(cid)]
         try:
-            got = self.esi.refresh(self.client_id(), self.store.unprotect(char["refresh"]))
+            saved = self.store.unprotect(char["refresh"])
+        except (OSError, ValueError):  # saved on another PC or Windows account: DPAPI cannot open it
+            self.expired.add(cid)
+            raise EsiError(401, "the saved login cannot be read on this PC, log in again") from None
+        try:
+            got = self.esi.refresh(self.client_id(), saved)
         except EsiError as e:
             if e.status in (400, 401):
                 self.expired.add(cid)
@@ -97,6 +110,10 @@ class Desk:
 
         ESI matches names in any letter case and answers with the real spelling. `fresh` asks again
         for names cached as unknown: a name the user typed may have been wrong before."""
+        with self.lock:  # changes the saved data, like every other writer
+            return self._resolve(names, fresh)
+
+    def _resolve(self, names, fresh):
         cache = self.d["ids"]
         missing = [n for n in names if n not in cache or (fresh and not cache[n])]
         if missing:
@@ -143,6 +160,7 @@ class Desk:
             self.running = self.resolve(self.list_clients())
             chars = [int(c) for c in self.d["chars"]]
             status = "no_fleet" if chars else "no_login"
+            offline = False
             for cid in sorted(chars, key=lambda c: c != self.boss):
                 try:
                     token = self.token(cid)
@@ -153,9 +171,14 @@ class Desk:
                     if fleet.get("fleet_boss_id", cid) != cid:
                         continue
                     rows = self.esi.members(fleet["fleet_id"], token)  # only the boss may read this
-                except EsiError:
+                except EsiError as e:
+                    offline = offline or temporary(e)
                     continue
                 self._loaded(cid, fleet["fleet_id"], rows)
+                return
+            if offline:  # ESI did not answer: keep the fleet we know rather than call it gone
+                if not self.boss:
+                    self.status = "offline"
                 return
             self.boss = self.fleet_id = None
             self.members = []
@@ -175,7 +198,9 @@ class Desk:
             try:
                 rows = self.esi.members(self.fleet_id, self.token(self.boss))
             except EsiError as e:
-                if e.status in (0, 429) or e.status >= 500:
+                if e.status in (420, 429):  # ESI asks to slow down: no more calls for a minute
+                    self.next_poll = self.now() + 60
+                if temporary(e):
                     return
                 self.refresh()
                 return
@@ -183,6 +208,11 @@ class Desk:
 
     def _loaded(self, boss, fleet_id, rows):
         new_fleet = fleet_id != self.fleet_id
+        if not new_fleet:  # a pilot kicked a moment ago may still be in ESI's cached list
+            for cid, t in list(self.kicked_at.items()):
+                if self.now() - t > KICKED_SECONDS:
+                    del self.kicked_at[cid]
+            rows = [m for m in rows if m["character_id"] not in self.kicked_at]
         before = set() if new_fleet else {m["character_id"] for m in self.members}
         ids = {m["character_id"] for m in rows}
         self._learn_names(ids | {m["ship_type_id"] for m in rows} | {m["solar_system_id"] for m in rows})
@@ -254,7 +284,8 @@ class Desk:
             wing_at = {w["id"]: i for i, w in enumerate(wings)}
             squad_at = {s["id"]: i for w in wings for i, s in enumerate(w["squads"])}
             self.d["layouts"][name] = {
-                "squads": [len(w["squads"]) for w in wings],
+                # Every wing keeps at least one squad and the layout at least one wing, as in the designer.
+                "squads": [max(1, len(w["squads"])) for w in wings] or [1],
                 "pilots": [{"id": m["character_id"], "role": m["role"],
                             "wing": wing_at.get(m["wing_id"], 0), "squad": squad_at.get(m["squad_id"], 0)}
                            for m in self.members],
@@ -358,9 +389,18 @@ class Desk:
                 slot = self._slot(token, move_boss=self.boss not in seated)
             sent = 0
             for cid in ids:
+                body = dict(positions.get(cid, slot), character_id=cid)
                 try:
-                    self.esi.invite(self.fleet_id, token, dict(positions.get(cid, slot), character_id=cid))
+                    try:
+                        self.esi.invite(self.fleet_id, token, body)
+                    except EsiError:
+                        if body["role"] == "squad_member":
+                            raise
+                        # The commander seat from the layout is taken: invite as a plain member instead.
+                        plain = {k: body[k] for k in ("wing_id", "squad_id")} if "squad_id" in body else {}
+                        self.esi.invite(self.fleet_id, token, {**PLAIN, **plain, "character_id": cid})
                     self.pending[cid] = self.now()
+                    self.kicked_at.pop(cid, None)
                     sent += 1
                 except EsiError as e:
                     self.say("invite_failed", name=self.name(cid), error=e.message)
@@ -385,6 +425,7 @@ class Desk:
                 try:
                     self.esi.kick(self.fleet_id, token, cid)
                     done.append(cid)
+                    self.kicked_at[cid] = self.now()
                 except EsiError as e:
                     self.say("kick_failed", name=self.name(cid), error=e.message)
             if done:

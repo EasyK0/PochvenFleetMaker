@@ -8,7 +8,7 @@ from fleetmaker.core import Desk
 from fleetmaker.demo import PILOTS, FakeEsi, demo_store
 from fleetmaker.esi import Esi, EsiError, _window_seconds
 from fleetmaker.hotkeys import parse
-from fleetmaker.server import Server
+from fleetmaker.server import App, Server
 from fleetmaker.store import Store
 
 
@@ -260,3 +260,105 @@ def test_second_copy_cannot_take_the_port():
     with pytest.raises(OSError):
         Server(("127.0.0.1", first.server_address[1]), BaseHTTPRequestHandler)
     first.server_close()
+
+
+class NoHotkeys:
+    def __init__(self):
+        self.failed = []
+
+    def set(self, mapping):
+        pass
+
+
+def fail(status):
+    def call(*args, **kwargs):
+        raise EsiError(status, "test")
+    return call
+
+
+def test_login_saved_on_another_pc_is_expired_not_a_crash(desk):
+    desk.d["chars"]["1000"]["refresh"] = "bm90IGEgdG9rZW4="  # DPAPI cannot open it
+    desk.tokens.clear()
+    desk.boss = desk.fleet_id = None
+    desk.refresh()
+    assert desk.status == "no_fleet" and 1000 in desk.expired
+
+
+def test_broken_or_partial_data_file_starts_clean(tmp_path):
+    path = tmp_path / "data.json"
+    path.write_text('{"chars": {', "utf-8")
+    assert Store(path).data["chars"] == {}
+    assert list(tmp_path.glob("data.broken-*.json"))
+    path.write_text('{"layouts": null, "settings": {"hotkeys": null, "lang": "ru"}}', "utf-8")
+    store = Store(path)
+    assert store.data["layouts"] == {} and store.data["settings"]["lang"] == "ru"
+    assert store.data["settings"]["hotkeys"]["kick_group"] == "Ctrl+Shift+K"
+
+
+def test_kicked_pilot_still_in_the_cached_list_is_not_a_rejoin(desk):
+    cached = [dict(r) for r in desk.esi.rows]
+    desk.kick([1001])
+    desk.esi.members = lambda fleet_id, token: [dict(r) for r in cached]  # ESI answers from its 5 s cache
+    desk.next_poll = 0
+    desk.poll()
+    assert 1001 not in {m["character_id"] for m in desk.members}
+    assert desk.d["history"]["1001"]["times"] == 1 and desk.log[0]["key"] == "kicked"
+
+
+def test_esi_down_during_refresh_keeps_the_fleet(desk):
+    desk.esi.fleet_of = fail(503)
+    desk.refresh()
+    assert desk.boss == 1000 and desk.status == "ok"
+    desk.boss = None
+    desk.refresh()
+    assert desk.status == "offline"
+
+
+def test_error_limit_slows_down_and_keeps_the_fleet(desk):
+    clock = [1000.0]
+    desk.now = lambda: clock[0]
+    desk.esi.members = fail(420)
+    desk.next_poll = 0
+    desk.poll()
+    assert desk.boss == 1000 and desk.next_poll == 1060
+
+
+def test_taken_commander_seat_falls_back_to_a_plain_invite(desk):
+    desk.set_layout("L", [1], [{"id": 1012, "role": "squad_commander"}])
+    real = desk.esi.invite
+
+    def invite(fleet_id, token, body):
+        if body["role"] != "squad_member":
+            raise EsiError(422, "seat taken")
+        real(fleet_id, token, body)
+    desk.esi.invite = invite
+    desk.apply_layout("L")
+    assert desk.esi.invites == [{"role": "squad_member", "wing_id": 10, "squad_id": 100, "character_id": 1012}]
+
+
+def test_fleet_without_wings_saves_a_usable_layout(desk):
+    desk.esi.wing_list = []
+    desk.save_layout("Bare")
+    assert desk.d["layouts"]["Bare"]["squads"] == [1]
+
+
+def test_bad_requests_change_nothing(desk):
+    app = App(desk, NoHotkeys())
+    desk.set_layout("Keep", [1], [])
+    for path, body in [("/api/invite", {"names": "Bob"}), ("/api/kick", {"ids": ["1"]}),
+                       ("/api/layout", {"name": "  ", "do": "set", "old": "Keep", "squads": [1], "pilots": []}),
+                       ("/api/layout", {"name": "Keep", "do": "oops"}),
+                       ("/api/settings", {"lang": "zh", "hotkeys": {"kick_group": 5}})]:
+        with pytest.raises((ValueError, TypeError)):  # both are answered with 400
+            app.post(path, body)
+    assert "Keep" in desk.d["layouts"] and desk.d["settings"]["lang"] == ""
+    app.post("/api/layout", {"name": "Keep", "do": "delete"})
+    assert "Keep" not in desk.d["layouts"]
+
+
+def test_unreadable_login_answer_gives_a_message(desk):
+    app = App(desk, NoHotkeys())
+    app.logins["s"] = "v"
+    desk.esi.exchange = lambda *a: {"access_token": "no.jwt", "refresh_token": "x"}
+    desk.esi.who = Esi.who
+    assert app.callback({"state": ["s"], "code": ["c"]}).startswith("Login failed")
