@@ -1,7 +1,9 @@
 """Local web server: serves the interface and a small JSON API on 127.0.0.1 only."""
 import hashlib
+import html
 import json
 import os
+import socket
 import threading
 import time
 import urllib.parse
@@ -34,8 +36,13 @@ class App:
             desk.refresh()
         elif path == "/api/invite":
             ids = [int(i) for i in body.get("ids", [])]
-            ids += list(desk.resolve([n.strip() for n in body.get("names", []) if n.strip()]))
-            desk.invite(ids)
+            names = [n.strip() for n in body.get("names", []) if n.strip()]
+            found = desk.resolve(names, fresh=True)
+            with desk.lock:
+                for n in names:
+                    if n not in found.values():
+                        desk.say("lookup_failed", name=n)
+            desk.invite(ids + list(found))
         elif path == "/api/kick":
             desk.kick([int(i) for i in body["ids"]])
         elif path == "/api/action":
@@ -46,6 +53,8 @@ class App:
                     d["groups"][body["name"].strip()[:40]] = [int(i) for i in body["ids"]]
                 else:
                     d["groups"].pop(body["name"], None)
+                    if d["settings"]["hotkey_group"] == body["name"]:
+                        d["settings"]["hotkey_group"] = ""
                 desk.store.save()
         elif path == "/api/folder":
             if body.get("do") == "move":
@@ -73,8 +82,8 @@ class App:
                         d["settings"]["layout"] = ""
                     desk.store.save()
         elif path == "/api/find":
-            found = desk.resolve([n.strip() for n in body["names"] if n.strip()])
-            return {**self.state(), "found": [{"id": i, "name": n} for i, n in found.items()]}
+            found = desk.resolve([n.strip() for n in body["names"] if n.strip()], fresh=True)
+            return {**self.state(), "found": [{"id": i, "name": desk.name(i)} for i in found]}
         elif path == "/api/settings":
             with desk.lock:
                 if "onboarded" in body:
@@ -148,7 +157,7 @@ def make_server(app):
                 self.send(200, json.dumps(app.state()).encode())
             elif url.path == "/callback":
                 text = app.callback(urllib.parse.parse_qs(url.query))
-                self.send(200, DONE_PAGE.format(text).encode(), "text/html")
+                self.send(200, DONE_PAGE.format(html.escape(text)).encode(), "text/html")
             else:
                 self.send(404, b"{}")
 
@@ -163,4 +172,15 @@ def make_server(app):
                 return self.send(400, b"{}")
             self.send(200 if result else 404, json.dumps(result or {}).encode())
 
-    return ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    return Server(("127.0.0.1", PORT), Handler)
+
+
+class Server(ThreadingHTTPServer):
+    """Owns the port alone. On Windows a reused address lets a second copy of the app bind the same
+    port, so the "already running" check in __main__ would never fire."""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows only
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()

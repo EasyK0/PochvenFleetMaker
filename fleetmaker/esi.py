@@ -1,6 +1,7 @@
 """EVE SSO (OAuth 2.0 with PKCE) and the few ESI calls the app needs."""
 import base64
 import hashlib
+import http.client
 import json
 import secrets
 import urllib.error
@@ -73,9 +74,12 @@ class Esi:
             except (ValueError, AttributeError):
                 message = raw.decode("utf-8", "replace")[:200] or e.reason
             raise EsiError(e.code, message) from None
-        except (urllib.error.URLError, TimeoutError) as e:
-            raise EsiError(0, str(getattr(e, "reason", e))) from None
-        return json.loads(raw) if raw else None
+        except (OSError, http.client.HTTPException) as e:  # no answer, dropped connection, cut-off reply
+            raise EsiError(0, str(getattr(e, "reason", e)) or type(e).__name__) from None
+        try:
+            return json.loads(raw) if raw else None
+        except ValueError:
+            raise EsiError(0, "unreadable reply") from None
 
     # --- SSO ---
     def login_url(self, client_id, redirect):

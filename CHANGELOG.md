@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.4] - 2026-12-19
+
+- Opening the app again while it runs now only shows its window. Before, a second copy started and both wrote the same data file, which could log characters out.
+- A dropped connection or an unreadable reply from ESI no longer closes the app.
+- Inviting or adding a character by name works in any letter case, and a name that is not found is reported.
+- With an active layout, pilots who have no seat in it go next to the boss again. Wings and squads of the layout are made only when an invited pilot needs one, and a boss with a seat in the layout stays there.
+- A hotkey pressed while no fleet is known looks for the fleet first, and says so if there is none.
+- "Invite back" pressed twice no longer sends a second invite to pilots who are still waiting.
+- History counts a pilot again only when they join a new fleet or rejoin; app restarts no longer count.
+- The layout designer shows every known pilot; the list stopped at 300 before.
+- Deleting a group, layout or folder, clearing the history and removing a login now ask first, and so does saving over an existing name.
+- Deleting the hotkey group also clears it in Settings.
+- A hotkey that is a single letter or digit shows a warning: it blocks that key everywhere, game chat included.
+- The fleet list keeps updating while the cursor is in an empty text field.
+
 ## [0.5.3] - 2026-12-19
 
 - The first-run guide now covers the layout designer, folders, adding any character by name and the fleet limits of the game.

@@ -77,6 +77,7 @@ class Desk:
         with self.lock:
             self.d["chars"].pop(str(cid), None)
             self.tokens.pop(cid, None)
+            self.expired.discard(cid)
             self.store.save()
             self.refresh()
 
@@ -91,20 +92,24 @@ class Desk:
         except EsiError:
             pass
 
-    def resolve(self, names):
-        """Character names -> ids, through the cache. Unknown names are dropped."""
+    def resolve(self, names, fresh=False):
+        """Character names -> ids, through the cache. Unknown names are dropped.
+
+        ESI matches names in any letter case and answers with the real spelling. `fresh` asks again
+        for names cached as unknown: a name the user typed may have been wrong before."""
         cache = self.d["ids"]
-        missing = [n for n in names if n not in cache]
+        missing = [n for n in names if n not in cache or (fresh and not cache[n])]
         if missing:
             try:
                 found = self.esi.ids(missing)
             except EsiError:
                 found = None
             if found is not None:
+                found = {n.lower(): (n, i) for n, i in found.items()}
                 for n in missing:
-                    cache[n] = found.get(n, 0)
+                    real, cache[n] = found.get(n.lower(), (n, 0))
                     if cache[n]:
-                        self.d["names"][str(cache[n])] = n
+                        self.d["names"][str(cache[n])] = real
                 self.store.save()
         return {cache[n]: n for n in names if cache.get(n)}
 
@@ -187,7 +192,9 @@ class Desk:
             self.say("boss_found", name=self.name(boss))
         for cid in ids - before:
             seen = self.d["history"].setdefault(str(cid), {"times": 0})
-            seen.update(name=self.name(cid), last=self.now(), times=seen["times"] + 1)
+            # Finding the same fleet again (app start, after an error) is not a new join; a rejoin is.
+            again = new_fleet and seen.get("fleet") == fleet_id
+            seen.update(name=self.name(cid), last=self.now(), fleet=fleet_id, times=seen["times"] + (not again))
             if not new_fleet:
                 self.say("joined", name=self.name(cid))
         for cid in before - ids:
@@ -199,8 +206,9 @@ class Desk:
                 del self.pending[cid]
 
     # --- actions ---
-    def _slot(self, token):
-        """Where invited pilots go: next to the boss, who becomes wing or squad commander."""
+    def _slot(self, token, move_boss=True):
+        """Where invited pilots go: next to the boss, who becomes wing or squad commander.
+        With `move_boss` False the boss keeps its seat (the active layout has one for it)."""
         mode = self.d["settings"]["boss_position"]
         me = next((m for m in self.members if m["character_id"] == self.boss), None)
         if mode == "none" or not me:
@@ -215,7 +223,7 @@ class Desk:
         if not squad:
             return PLAIN
         want = "wing_commander" if mode == "wing" else "squad_commander"
-        if me["role"] != want:
+        if move_boss and me["role"] != want:
             body = {"role": want, "wing_id": wing["id"]}
             if mode == "squad":
                 body["squad_id"] = squad["id"]
@@ -333,12 +341,21 @@ class Desk:
             except EsiError as e:
                 self.say("action_failed", error=e.message)
                 return
+            layout = self.d["layouts"].get(self.d["settings"]["layout"], {"pilots": []})
+            seated = {p["id"] for p in layout["pilots"]}
             if positions is None:
-                try:
-                    positions = self._positions(self.d["settings"]["layout"], token)
-                except (EsiError, IndexError):
-                    positions = {}
-            slot = PLAIN if positions else self._slot(token)
+                positions = {}
+                # The active layout gives seats; its wings and squads are made only when a pilot needs one.
+                if seated & set(ids):
+                    try:
+                        positions = self._positions(self.d["settings"]["layout"], token)
+                    except (EsiError, IndexError):
+                        positions = {}
+            # Pilots without a seat in the layout still go next to the boss, for the watch list. A boss
+            # with its own seat in the layout stays there.
+            slot = PLAIN
+            if any(c not in positions for c in ids):
+                slot = self._slot(token, move_boss=self.boss not in seated)
             sent = 0
             for cid in ids:
                 try:
@@ -391,13 +408,18 @@ class Desk:
         """Hotkey actions. They act on fresh data even if the background updates are in slow mode."""
         with self.lock:
             if name != "refresh":
+                if not self.boss:  # no fleet known yet, or lost after an error: look for it first
+                    self.refresh()
+                    if not self.boss:
+                        self.say("no_boss_failed")
+                        return
                 self.running = self.resolve(self.list_clients())
-                if self.boss and self.now() - self.loaded_at > 5:
+                if self.now() - self.loaded_at > 5:
                     self._fetch()
             if name == "kick_group":
                 self.kick(self.d["groups"].get(self.d["settings"]["hotkey_group"], []))
             elif name == "invite_back":
-                self.invite(self._back())
+                self.invite([c for c in self._back() if c not in self.pending])
             elif name == "apply_layout":
                 self.apply_layout(self.d["settings"]["layout"])
             elif name == "invite_all":
@@ -427,7 +449,7 @@ class Desk:
                 "layouts": {n: {"squads": v["squads"],
                                 "pilots": [dict(p, name=self.name(p["id"])) for p in v["pilots"]]}
                             for n, v in self.d["layouts"].items()},
-                "known": [{"id": i, "name": n} for n, i in self.d["ids"].items() if i],
+                "known": [{"id": i, "name": self.name(i)} for i in dict.fromkeys(self.d["ids"].values()) if i],
                 "chars": [{"id": int(c), "name": v["name"], "expired": int(c) in self.expired}
                           for c, v in self.d["chars"].items()],
                 "settings": self.d["settings"],

@@ -79,6 +79,9 @@ const I18N = {
     log_invited: "Invites sent: {n}", log_kicked: "Pilots kicked: {n}", log_moved_boss: "Boss moved to commander position",
     log_move_failed: "Could not move the boss: {error}", log_invite_failed: "Invite failed for {name}: {error}",
     log_kick_failed: "Kick failed for {name}: {error}", log_action_failed: "Action failed: {error}",
+    log_lookup_failed: "No character named {name}.", log_no_boss_failed: "No fleet found: form a fleet in game, then try again.",
+    confirm_delete: "Delete \"{name}\"?", confirm_clear_history: "Clear the whole history?", confirm_remove: "Remove the login of {name}? You can log in again later.", confirm_replace: "\"{name}\" already exists. Replace it?",
+    hotkey_bare: "A key without Ctrl, Alt or Shift is blocked everywhere, also in game chat.",
   },
   ru: {
     ed_new: "Создать расстановку", ed_edit: "Изменить", ed_title: "Редактор расстановки", ed_add_wing: "Крыло", ed_add_squad: "Отряд",
@@ -160,6 +163,9 @@ const I18N = {
     log_invited: "Приглашено пилотов: {n}", log_kicked: "Кикнуто пилотов: {n}", log_moved_boss: "Босс перемещён на командирскую позицию",
     log_move_failed: "Не удалось переместить босса: {error}", log_invite_failed: "Не удалось пригласить {name}: {error}",
     log_kick_failed: "Не удалось кикнуть {name}: {error}", log_action_failed: "Действие не выполнено: {error}",
+    log_lookup_failed: "Персонаж {name} не найден.", log_no_boss_failed: "Флот не найден: создайте флот в игре и попробуйте снова.",
+    confirm_delete: "Удалить «{name}»?", confirm_clear_history: "Очистить всю историю?", confirm_remove: "Удалить вход {name}? Войти снова можно позже.", confirm_replace: "«{name}» уже существует. Заменить?",
+    hotkey_bare: "Клавиша без Ctrl, Alt или Shift блокируется везде, в том числе в игровом чате.",
   },
   zh: {
     ed_new: "设计新布局", ed_edit: "编辑", ed_title: "布局设计", ed_add_wing: "联队", ed_add_squad: "中队",
@@ -241,5 +247,8 @@ const I18N = {
     log_invited: "已邀请 {n} 名飞行员", log_kicked: "已踢出 {n} 名飞行员", log_moved_boss: "老板已移至指挥官位置",
     log_move_failed: "无法移动老板：{error}", log_invite_failed: "邀请 {name} 失败：{error}",
     log_kick_failed: "踢出 {name} 失败：{error}", log_action_failed: "操作失败：{error}",
+    log_lookup_failed: "找不到角色 {name}。", log_no_boss_failed: "未找到舰队：请先在游戏中组建舰队，然后重试。",
+    confirm_delete: "删除“{name}”？", confirm_clear_history: "清空全部历史？", confirm_remove: "移除 {name} 的登录？之后可以重新登录。", confirm_replace: "“{name}”已存在。要替换吗？",
+    hotkey_bare: "不带 Ctrl、Alt 或 Shift 的按键会在所有地方被占用，包括游戏聊天。",
   },
 };

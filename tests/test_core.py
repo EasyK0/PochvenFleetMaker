@@ -1,9 +1,14 @@
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler
+
 import pytest
 
 from fleetmaker.core import Desk
 from fleetmaker.demo import PILOTS, FakeEsi, demo_store
-from fleetmaker.esi import _window_seconds
+from fleetmaker.esi import Esi, EsiError, _window_seconds
 from fleetmaker.hotkeys import parse
+from fleetmaker.server import Server
 from fleetmaker.store import Store
 
 
@@ -184,3 +189,74 @@ def test_designed_layout_keeps_the_game_limits(desk):
     desk.set_layout("Huge", [99] * 40, [{"id": 5000 + i, "role": "squad_member", "wing": 24, "squad": 24} for i in range(300)])
     layout = desk.d["layouts"]["Huge"]
     assert layout["squads"] == [25] * 25 and len(layout["pilots"]) == 256
+
+
+def test_names_match_in_any_letter_case(desk):
+    desk.d["ids"]["tala wynn"] = 0  # cached as unknown by an older version
+    assert desk.resolve(["tala wynn"]) == {}
+    assert desk.resolve(["tala wynn"], fresh=True) == {1019: "tala wynn"}
+    assert desk.name(1019) == "Tala Wynn"
+    assert {"id": 1019, "name": "Tala Wynn"} in desk.state()["known"]
+
+
+def test_same_fleet_found_again_is_not_a_new_join(desk):
+    assert desk.d["history"]["1001"]["times"] == 1
+    desk.fleet_id = None  # app restarted, or the fleet was lost after an error
+    desk.refresh()
+    assert desk.d["history"]["1001"]["times"] == 1
+
+
+def test_active_layout_keeps_others_next_to_the_boss(desk):
+    desk.set_layout("Small", [1], [{"id": 1015, "role": "squad_member"}])
+    desk.d["settings"]["layout"] = "Small"
+    desk.invite([1012])
+    assert desk.esi.invites == [{"role": "squad_member", "wing_id": 10, "squad_id": 100, "character_id": 1012}]
+    assert desk.esi.moves == [{"role": "wing_commander", "wing_id": 10}]  # the boss has no seat in the layout
+
+
+def test_active_layout_seat_of_the_boss_is_kept(desk):
+    desk.set_layout("Boss", [1], [{"id": 1000, "role": "squad_commander"}])
+    desk.d["settings"]["layout"] = "Boss"
+    desk.invite([1012])
+    assert desk.esi.moves == [] and desk.esi.invites[0]["squad_id"] == 100
+
+
+def test_hotkey_without_a_fleet_looks_for_it_first(desk):
+    desk.boss = desk.fleet_id = None
+    desk.members = []
+    desk.action("kick_group")
+    assert desk.boss == 1000 and desk.last_kicked == list(range(1004, 1012))
+    desk.esi.rows = []  # fleet gone
+    desk.boss = None
+    desk.action("invite_back")
+    assert desk.log[0]["key"] == "no_boss_failed" and desk.esi.invites == []
+
+
+def test_invite_back_twice_sends_one_invite(desk):
+    desk.action("kick_group")
+    desk.action("invite_back")
+    desk.action("invite_back")
+    assert len(desk.esi.invites) == 8
+
+
+def test_dropped_connection_is_an_esi_error():
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+
+    def drop():
+        conn, _ = server.accept()
+        conn.recv(65536)
+        conn.close()
+    threading.Thread(target=drop, daemon=True).start()
+    with pytest.raises(EsiError) as e:
+        Esi()._call("GET", f"http://127.0.0.1:{server.getsockname()[1]}/x")
+    assert e.value.status == 0
+    server.close()
+
+
+def test_second_copy_cannot_take_the_port():
+    first = Server(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    with pytest.raises(OSError):
+        Server(("127.0.0.1", first.server_address[1]), BaseHTTPRequestHandler)
+    first.server_close()

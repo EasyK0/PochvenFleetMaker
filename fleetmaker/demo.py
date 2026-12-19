@@ -63,8 +63,9 @@ class FakeEsi:
     def kick(self, fleet_id, token, cid):
         self.rows = [r for r in self.rows if r["character_id"] != cid]
 
-    def ids(self, names):
-        return {n: i for i, n in NAMES.items() if n in names}
+    def ids(self, names):  # like ESI: any letter case, answered with the real spelling
+        wanted = {n.lower() for n in names}
+        return {n: i for i, n in NAMES.items() if n.lower() in wanted}
 
     def names(self, ids):
         return {i: NAMES[i] for i in ids if i in NAMES}

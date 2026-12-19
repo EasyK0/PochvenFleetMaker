@@ -60,6 +60,9 @@ const toggle = (set, id) => { set.has(id) ? set.delete(id) : set.add(id); render
 const time = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const act = name => () => api("/api/action", { name });
 const stop = fn => e => { e.stopPropagation(); fn(); };
+// Deleting and replacing ask first; the answer is the browser's own OK / Cancel window.
+const sure = (key, args) => confirm(t(key, args));
+const replaceOk = (list, name, old = "") => name.trim() === old || !list[name.trim()] || sure("confirm_replace", { name: name.trim() });
 
 function banner(ok) {
   if (ok) {
@@ -106,7 +109,9 @@ function fleetTab() {
     tile("", t("q_layout"), layout || t("q_layout_none"), "apply_layout", ok && !!layout));
 
   const groupName = h("input", { type: "text", placeholder: t("group_name"), maxLength: 40 });
-  const saveGroup = () => { if (groupName.value.trim()) { naming = false; api("/api/group", { name: groupName.value, ids: [...selIn] }); } };
+  const saveGroup = () => {
+    if (groupName.value.trim() && replaceOk(S.groups, groupName.value)) { naming = false; api("/api/group", { name: groupName.value, ids: [...selIn] }); }
+  };
   groupName.addEventListener("keydown", e => { if (e.key === "Enter") saveGroup(); });
   const members = h("div", { className: "card" },
     h("div", { className: "head" },
@@ -175,7 +180,7 @@ function groupsTab() {
       h("div", { className: "head" }, h("h2", {}, t("tab_groups"))),
       h("div", { className: "mut" }, t("groups_hint")),
       h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !picked.length,
-        on: { click: () => name.value.trim() && api("/api/group", { name: name.value, ids: picked }) } },
+        on: { click: () => name.value.trim() && replaceOk(S.groups, name.value) && api("/api/group", { name: name.value, ids: picked }) } },
         t("save_group", { n: picked.length })))),
     Object.keys(S.groups).length ? Object.entries(S.groups).map(([g, pilots]) => {
       const used = S.settings.hotkey_group === g;
@@ -190,7 +195,7 @@ function groupsTab() {
         h("div", { className: "chips" }, pilots.map(p => h("span", { className: "who" }, avatar(p.id, p.name), p.name))),
         h("div", { className: "bar left" },
           !used && h("button", { className: "btn", on: { click: () => api("/api/settings", { hotkey_group: g }) } }, t("use_hotkey")),
-          h("button", { className: "btn ghost", on: { click: () => api("/api/group", { name: g, ids: [] }) } }, t("delete"))));
+          h("button", { className: "btn ghost", on: { click: () => sure("confirm_delete", { name: g }) && api("/api/group", { name: g, ids: [] }) } }, t("delete"))));
     }) : h("div", { className: "empty" }, t("no_groups")));
 }
 
@@ -250,6 +255,7 @@ function openDesigner(name) {
 
 function saveDesigner() {
   if (!ed.name.trim()) { document.getElementById("edname").focus(); return; }
+  if (!replaceOk(S.layouts, ed.name, ed.old)) return;
   const pilots = [];
   if (ed.fc != null) pilots.push({ id: ed.fc, role: "fleet_commander", wing: 0, squad: 0 });
   ed.wings.forEach((w, wi) => {
@@ -322,7 +328,10 @@ function designer() {
         box.addEventListener("keydown", e => { if (e.key === "Enter") rename(); if (e.key === "Escape") { ed.renaming = null; render(true); } });
         return fold(f, h("div", { className: "bar" }, box,
           h("button", { className: "btn", style: "flex:none", on: { click: rename } }, t("save")),
-          h("button", { className: "btn ghost", style: "flex:none", on: { click: () => { ed.renaming = null; api("/api/folder", { name: f, ids: null }); } } }, t("delete"))), mine, open);
+          h("button", { className: "btn ghost", style: "flex:none", on: { click: () => {
+            if (!sure("confirm_delete", { name: f })) return;
+            ed.renaming = null; api("/api/folder", { name: f, ids: null });
+          } } }, t("delete"))), mine, open);
       }
       return fold(f, h("div", { className: "who drag folder", draggable: true, title: t("ed_folder_tip"), on: {
         dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", "g:" + f); e.dataTransfer.effectAllowed = "move"; },
@@ -356,7 +365,7 @@ function designer() {
   };
   add.addEventListener("keydown", e => { if (e.key === "Enter") addByName(); });
   const pool = [...names].filter(([id, n]) => !placed.has(id) && n.toLowerCase().includes(ed.q.toLowerCase()))
-    .sort((a, b) => a[1].localeCompare(b[1])).slice(0, 300);
+    .sort((a, b) => a[1].localeCompare(b[1]));
 
   const nameBox = h("input", { type: "text", id: "edname", value: ed.name, placeholder: t("layout_name"), maxLength: 40,
     on: { input: e => { ed.name = e.target.value; } } });
@@ -408,7 +417,7 @@ function layoutsTab() {
         h("button", { className: "btn amber", on: { click: () => openDesigner("") } }, "+ " + t("ed_new"))),
       h("div", { className: "mut" }, t("layouts_hint")),
       h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !ok,
-        on: { click: () => name.value.trim() && api("/api/layout", { name: name.value, do: "save" }) } },
+        on: { click: () => name.value.trim() && replaceOk(S.layouts, name.value) && api("/api/layout", { name: name.value, do: "save" }) } },
         t("save_layout")))),
     Object.keys(S.layouts).length ? Object.entries(S.layouts).map(([n, l]) => {
       const used = S.settings.layout === n;
@@ -424,7 +433,7 @@ function layoutsTab() {
           h("button", { className: "btn", on: { click: () => openDesigner(n) } }, t("ed_edit")),
           h("button", { className: "btn", on: { click: () => api("/api/settings", { layout: used ? "" : n }) } },
             t(used ? "layout_off" : "layout_on")),
-          h("button", { className: "btn ghost", on: { click: () => api("/api/layout", { name: n, do: "delete" }) } }, t("delete"))));
+          h("button", { className: "btn ghost", on: { click: () => sure("confirm_delete", { name: n }) && api("/api/layout", { name: n, do: "delete" }) } }, t("delete"))));
     }) : h("div", { className: "empty" }, t("no_layouts")));
 }
 
@@ -460,7 +469,8 @@ function guide() {
     () => [h("h1", {}, t("g_done_title")), h("p", { className: "lead" }, t("g_done_lead")),
       h("div", { className: "keys" }, ["kick_group", "invite_back", "invite_all", "apply_layout"].map(name =>
         h("div", {}, hotkeyBox(name), h("span", {}, t("hk_" + name),
-          S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, " " + t("hotkey_failed")))))),
+          S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, " " + t("hotkey_failed")),
+          bareKey(name) && h("span", { className: "warn" }, " " + t("hotkey_bare")))))),
       cards(["g_done_1", "g_done_3", "g_done_4"]), nav(true)],
   ];
   box.replaceChildren(h("div", { className: "shade" }, h("div", { className: "wizard" },
@@ -482,7 +492,7 @@ function historyTab() {
   return h("div", { className: "page" }, h("div", { className: "card" },
     h("div", { className: "head" }, h("h2", {}, t("tab_history")), h("span", { className: "mut" }, t("history_hint")),
       h("span", { className: "sp" }), box,
-      h("button", { className: "btn", on: { click: () => api("/api/history_clear", {}) } }, t("clear_history"))),
+      h("button", { className: "btn", on: { click: () => sure("confirm_clear_history") && api("/api/history_clear", {}) } }, t("clear_history"))),
     h("div", { className: "rows" }, rows.length ? rows.map(p => h("div", { className: "row" },
       avatar(p.id, p.name), h("span", { className: "n" }, p.name),
       h("span", { className: "s" }, `${t("last_seen")}: ${new Date(p.last * 1000).toLocaleString()}`),
@@ -492,6 +502,9 @@ function historyTab() {
           on: { click: () => api("/api/invite", { ids: [p.id] }) } }, t("invite"))))
       : h("div", { className: "empty" }, t("no_history")))));
 }
+
+// A letter or digit alone is taken from every program while the app runs, game chat included.
+const bareKey = name => /^[A-Z0-9]$/i.test(S.settings.hotkeys[name] || "");
 
 // Click the field, then press a key combination or a mouse button (middle, back, forward).
 function hotkeyBox(name) {
@@ -529,14 +542,15 @@ function settingsTab() {
       h("div", { className: "rows" }, S.chars.length ? S.chars.map(c => h("div", { className: "row" }, avatar(c.id, c.name),
         h("span", { className: "n" }, c.name), c.expired && h("span", { className: "warn" }, t("expired")),
         S.boss && S.boss.id === c.id && h("span", { className: "tag" }, t("boss")),
-        h("button", { className: "btn ghost", on: { click: () => api("/api/logout", { id: c.id }) } }, t("remove"))))
+        h("button", { className: "btn ghost", on: { click: () => sure("confirm_remove", { name: c.name }) && api("/api/logout", { id: c.id }) } }, t("remove"))))
         : h("div", { className: "empty" }, t("g_login_none")))),
     h("div", { className: "card" },
       h("div", { className: "head" }, h("h2", {}, t("hotkeys"))),
       h("div", { className: "mut" }, t("hotkeys_hint")),
       ["kick_group", "invite_back", "invite_all", "apply_layout"].map(name => h("div", { className: "field" },
         h("label", {}, t("hk_" + name)), hotkeyBox(name),
-        S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, t("hotkey_failed")))),
+        S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, t("hotkey_failed")),
+        bareKey(name) && h("span", { className: "warn" }, t("hotkey_bare")))),
       h("div", { className: "field" }, h("label", {}, t("hotkey_group")),
         select("hotkey_group", [["", t("none")], ...Object.keys(S.groups).map(g => [g, g])]))),
     h("div", { className: "card" },
@@ -556,8 +570,12 @@ function settingsTab() {
 function render(force) {
   if (!S) return;
   // A background update must not wipe a field the user is typing in; it is retried on the next poll.
-  if (!force && (dragging || ["INPUT", "SELECT"].includes(document.activeElement.tagName))) { stale = true; return; }
+  // An empty field only keeps its focus, so the lists go on updating while the cursor waits there.
+  const active = document.activeElement;
+  const typing = active.tagName === "SELECT" || (active.tagName === "INPUT" && (active.value || active.readOnly));
+  if (!force && (dragging || typing)) { stale = true; return; }
   stale = false;
+  const refocus = active.tagName === "INPUT" && view.contains(active) ? active.placeholder : null;
   lang = I18N[S.settings.lang] ? S.settings.lang
     : ({ ru: "ru", zh: "zh" })[navigator.language.slice(0, 2)] || "en";
   document.documentElement.lang = lang;
@@ -568,6 +586,7 @@ function render(force) {
   view.replaceChildren({ fleet: fleetTab, groups: groupsTab, layouts: layoutsTab, history: historyTab,
     settings: settingsTab }[tab]());
   view.querySelectorAll(".rows, .log").forEach((el, i) => { el.scrollTop = scroll[i] || 0; });
+  if (refocus && !force) view.querySelector(`input[placeholder="${CSS.escape(refocus)}"]`)?.focus();
   guide();
 }
 

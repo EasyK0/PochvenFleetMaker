@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import webbrowser
 from pathlib import Path
 
@@ -54,7 +55,10 @@ def main():
     while True:
         desk.watching = time.time() - app.last_seen < 10
         time.sleep(2 if desk.watching else 5)
-        desk.poll()
+        try:
+            desk.poll()
+        except Exception:  # noqa: BLE001 - one bad update must not close the app and its hotkeys; the next one retries
+            traceback.print_exc()
         # Quit when the window is closed and no game client is left to press hotkeys for.
         if time.time() - app.last_seen > IDLE_SECONDS and not desk.running:
             if demo:
