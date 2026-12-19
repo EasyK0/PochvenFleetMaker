@@ -14,6 +14,7 @@
 - Deleting the hotkey group also clears it in Settings.
 - A hotkey that is a single letter or digit shows a warning: it blocks that key everywhere, game chat included.
 - The fleet list keeps updating while the cursor is in an empty text field.
+- The window no longer offers to translate the page; the app has its own language switch.
 
 ## [0.5.3] - 2026-12-19
 
