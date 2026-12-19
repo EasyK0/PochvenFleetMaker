@@ -194,96 +194,20 @@ function groupsTab() {
     }) : h("div", { className: "empty" }, t("no_groups")));
 }
 
-// --- folder editor and layout designer ---------------------------------------------------------------
-let ed = null, fed = null, dragging = false;
+// --- layout designer -------------------------------------------------------------------------------
+let ed = null, dragging = false;
 // Fleet limits of the game. A squad may hold up to the whole fleet.
 const LIMITS = { pilots: 256, wings: 25, squads: 25 };
+const FROM = "application/x-folder";  // drag data: the folder a dragged pilot comes from
+const closed = new Set(JSON.parse(localStorage.fmClosed || "[]"));  // folders shut in the pilot list
 const FOLDER_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.5h8.4A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>';
 
 function knownPilots() {
   const all = new Map();
   for (const list of [S.known, S.chars, S.members, S.suggested, S.history, ...Object.values(S.groups), ...Object.values(S.folders),
     ...Object.values(S.layouts).map(l => l.pilots)]) for (const p of list) all.set(p.id, p.name);
-  for (const [id, name] of (ed || fed || { extra: [] }).extra) all.set(id, name);
+  if (ed) for (const [id, name] of ed.extra) all.set(id, name);
   return all;
-}
-
-// The list of known pilots that are not placed yet, with a search box and "add by character name".
-// `e` is the editor it belongs to (ed or fed); `chip` draws one pilot.
-function poolBox(e, placed, chip, ...above) {
-  const search = h("input", { type: "text", id: "edq", value: e.q, placeholder: t("search"),
-    on: { input: ev => { e.q = ev.target.value; render(true); const q = document.getElementById("edq"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } });
-  const add = h("input", { type: "text", placeholder: t("ed_add_name"), style: "flex:1" });
-  const addByName = async () => {
-    const wanted = add.value.trim();
-    if (!wanted) return;
-    await api("/api/find", { names: [wanted] });
-    if (e !== ed && e !== fed) return;
-    for (const p of S.found || []) e.extra.set(p.id, p.name);
-    if (!(S.found || []).length) toast(t("ed_not_found", { name: wanted }), true);
-    render(true);
-  };
-  add.addEventListener("keydown", ev => { if (ev.key === "Enter") addByName(); });
-  const list = [...knownPilots()].filter(([id, n]) => !placed.has(id) && n.toLowerCase().includes(e.q.toLowerCase()))
-    .sort((a, b) => a[1].localeCompare(b[1])).slice(0, 300);
-  return [
-    h("div", { className: "head" }, h("h2", {}, t("ed_pool")), h("span", { className: "count" }, list.length)),
-    h("div", { className: "mut" }, t("ed_pool_hint")),
-    above, search,
-    h("div", { className: "bar" }, add, h("button", { className: "btn", style: "flex:none", on: { click: addByName } }, "+")),
-    h("div", { className: "rows poolrows" }, list.length ? list.map(([id]) => chip(id))
-      : h("div", { className: "empty" }, t("ed_pool_empty")))];
-}
-
-function openFolder(name) {
-  fed = { old: name, name, ids: (S.folders[name] || []).map(p => p.id), q: "", extra: new Map() };
-  render(true);
-}
-
-function foldersTab() {
-  if (fed) return folderEditor();
-  return h("div", { className: "page" },
-    h("div", { className: "card" },
-      h("div", { className: "head" }, h("h2", {}, t("tab_folders")), h("span", { className: "sp" }),
-        h("button", { className: "btn amber", on: { click: () => openFolder("") } }, "+ " + t("folder_new"))),
-      h("div", { className: "mut" }, t("folders_hint"))),
-    Object.keys(S.folders).length ? Object.entries(S.folders).map(([f, pilots]) => h("div", { className: "card" },
-      h("div", { className: "head" }, h("h2", {}, f), h("span", { className: "count" }, pilots.length)),
-      h("div", { className: "chips" }, pilots.map(p => h("span", { className: "who" }, avatar(p.id, p.name), p.name))),
-      h("div", { className: "bar left" },
-        h("button", { className: "btn", on: { click: () => openFolder(f) } }, t("ed_edit")),
-        h("button", { className: "btn ghost", on: { click: () => api("/api/folder", { name: f, ids: [] }) } }, t("delete")))))
-      : h("div", { className: "empty" }, t("no_folders")));
-}
-
-function folderEditor() {
-  const names = knownPilots();
-  const who = (id, ...kids) => h("span", { className: "who drag pick" }, avatar(id, names.get(id) || ""), names.get(id) || `#${id}`, kids);
-  const nameBox = h("input", { type: "text", id: "edname", value: fed.name, placeholder: t("folder_name"), maxLength: 40,
-    on: { input: e => { fed.name = e.target.value; } } });
-  const save = () => {
-    if (!fed.name.trim()) { nameBox.focus(); return; }
-    const body = { name: fed.name.trim(), old: fed.old, ids: fed.ids };
-    fed = null;
-    api("/api/folder", body);
-  };
-  return h("div", { className: "designer" },
-    h("div", { className: "card dtop" },
-      h("h2", {}, t("folder_title")), nameBox, h("span", { className: "count" }, t("pilots", { n: fed.ids.length })),
-      h("span", { className: "sp" }),
-      h("button", { className: "btn", on: { click: () => { fed = null; render(true); } } }, t("cancel")),
-      h("button", { className: "btn red", disabled: !fed.ids.length, on: { click: save } }, t("save"))),
-    h("div", { className: "dmain" },
-      h("div", { className: "dwings" },
-        h("div", { className: "mut" }, t("folder_hint")),
-        h("div", { className: "zone many" }, fed.ids.length ? fed.ids.map(id => who(id,
-          h("button", { className: "x", title: t("remove"), on: { click: () => { fed.ids = fed.ids.filter(i => i !== id); render(true); } } }, "×")))
-          : h("span", { className: "ph" }, t("folder_empty")))),
-      h("div", { className: "zone card pool" }, ...poolBox(fed, new Set(fed.ids), id => {
-        const el = who(id);
-        el.addEventListener("click", () => { fed.ids.push(id); render(true); });
-        return el;
-      }))));
 }
 
 function take(id) {
@@ -362,23 +286,77 @@ function designer() {
     toast(t("ed_folder_added", { name: g, n: added < 0 ? free.length : added }));
     render(true);
   };
-  const folders = Object.entries(S.folders).map(([g, pilots]) => h("span", { className: "who drag folder", draggable: true, title: t("ed_folder_tip"), on: {
-    dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", "g:" + g); e.dataTransfer.effectAllowed = "move"; },
-    dragend: () => { dragging = false; },
-    click: () => addFolder(g, ed.target) } },
-    h("span", { className: "fi", innerHTML: FOLDER_ICON }), g, h("span", { className: "count" }, pilots.filter(p => !placed.has(p.id)).length)));
-  const chip = (id, inPool) => h("span", { className: "who drag", draggable: true, title: t(inPool ? "ed_click_add" : "ed_drag"), on: {
-    dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", String(id)); e.dataTransfer.effectAllowed = "move"; },
+  const chip = (id, inPool, folder = "") => h("span", { className: "who drag", draggable: true, title: t(inPool ? "ed_click_add" : "ed_drag"), on: {
+    dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", String(id)); e.dataTransfer.setData(FROM, folder); e.dataTransfer.effectAllowed = "move"; },
     dragend: () => { dragging = false; },
     click: () => { if (inPool) { put(id, { kind: "m", ...ed.target }); render(true); } } } },
     avatar(id, names.get(id) || ""), names.get(id) || `#${id}`,
     !inPool && h("button", { className: "x", title: t("remove"), on: { click: stop(() => { take(id); render(true); }) } }, "×"));
+  // The pilot list as folders that open and close. A pilot dropped on a folder moves into it; "" is "no folder".
+  const fold = (f, title, pilots, open) => h("div", { className: "fold" + (open ? "" : " shut"), on: {
+    dragover: e => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.add("over"); },
+    dragleave: e => e.currentTarget.classList.remove("over"),
+    drop: e => {
+      e.preventDefault(); e.stopPropagation();
+      const id = Number(e.dataTransfer.getData("text/plain")), from = e.dataTransfer.getData(FROM);
+      dragging = false;
+      if (!id) return;
+      take(id);
+      if (from === f) render(true); else api("/api/folder", { do: "move", id, from, to: f });
+    } } }, title, open && h("div", { className: "chips" }, pilots.length ? pilots.map(id => chip(id, true, f))
+      : h("span", { className: "ph" }, t(f ? "ed_fold_empty" : "ed_pool_empty"))));
+  const toggle = f => { if (!closed.delete(f)) closed.add(f); localStorage.fmClosed = JSON.stringify([...closed]); render(true); };
+  const folderName = h("input", { type: "text", placeholder: t("folder_new"), maxLength: 40, style: "flex:1" });
+  const addNewFolder = () => { const n = folderName.value.trim(); if (n && !S.folders[n]) api("/api/folder", { name: n, ids: [] }); };
+  folderName.addEventListener("keydown", e => { if (e.key === "Enter") addNewFolder(); });
+  const newFolder = h("div", { className: "bar" }, folderName, h("button", { className: "btn", style: "flex:none", on: { click: addNewFolder } }, "+"));
+  const tree = list => {
+    const free = new Set(list.map(([id]) => id)), filed = new Set();
+    const folds = Object.entries(S.folders).map(([f, pilots]) => {
+      const mine = pilots.map(p => p.id).filter(id => free.has(id));
+      for (const id of mine) filed.add(id);
+      const open = !closed.has(f) || (ed.q && mine.length > 0);
+      if (ed.renaming === f) {
+        const box = h("input", { type: "text", id: "foldname", value: f, maxLength: 40, style: "flex:1" });
+        const rename = () => { const n = box.value.trim(); ed.renaming = null; if (n && (n === f || !S.folders[n])) api("/api/folder", { name: n, old: f, ids: pilots.map(p => p.id) }); else render(true); };
+        box.addEventListener("keydown", e => { if (e.key === "Enter") rename(); if (e.key === "Escape") { ed.renaming = null; render(true); } });
+        return fold(f, h("div", { className: "bar" }, box,
+          h("button", { className: "btn", style: "flex:none", on: { click: rename } }, t("save")),
+          h("button", { className: "btn ghost", style: "flex:none", on: { click: () => { ed.renaming = null; api("/api/folder", { name: f, ids: null }); } } }, t("delete"))), mine, open);
+      }
+      return fold(f, h("div", { className: "who drag folder", draggable: true, title: t("ed_folder_tip"), on: {
+        dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", "g:" + f); e.dataTransfer.effectAllowed = "move"; },
+        dragend: () => { dragging = false; },
+        click: () => toggle(f) } },
+        h("span", { className: "caret" }, "▸"), h("span", { className: "fi", innerHTML: FOLDER_ICON }), f,
+        h("span", { className: "count" }, mine.length), h("span", { className: "sp" }),
+        h("button", { className: "x", title: t("ed_folder_edit"), on: { click: stop(() => { ed.renaming = f; render(true); document.getElementById("foldname").select(); }) } }, "✎"),
+        h("button", { className: "x", title: t("ed_folder_add"), on: { click: stop(() => addFolder(f, ed.target)) } }, "+")), mine, open);
+    });
+    return [newFolder, ...folds, fold("", h("div", { className: "seat-label" }, t("ed_no_folder")), list.map(([id]) => id).filter(id => !filed.has(id)), true)];
+  };
   const seat = (to, id, label) => zone(to, "seat", h("span", { className: "seat-label" }, label),
     id != null ? chip(id) : h("span", { className: "ph" }, t("ed_drop_one")));
   const fixTarget = () => {
     const w = Math.min(ed.target.w, ed.wings.length - 1);
     ed.target = { w, s: Math.min(ed.target.s, ed.wings[w].squads.length - 1) };
   };
+
+  const search = h("input", { type: "text", id: "edq", value: ed.q, placeholder: t("search"),
+    on: { input: e => { ed.q = e.target.value; render(true); const q = document.getElementById("edq"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } });
+  const add = h("input", { type: "text", placeholder: t("ed_add_name"), style: "flex:1" });
+  const addByName = async () => {
+    const wanted = add.value.trim();
+    if (!wanted) return;
+    await api("/api/find", { names: [wanted] });
+    if (!ed) return;
+    for (const p of S.found || []) ed.extra.set(p.id, p.name);
+    if (!(S.found || []).length) toast(t("ed_not_found", { name: wanted }), true);
+    render(true);
+  };
+  add.addEventListener("keydown", e => { if (e.key === "Enter") addByName(); });
+  const pool = [...names].filter(([id, n]) => !placed.has(id) && n.toLowerCase().includes(ed.q.toLowerCase()))
+    .sort((a, b) => a[1].localeCompare(b[1])).slice(0, 300);
 
   const nameBox = h("input", { type: "text", id: "edname", value: ed.name, placeholder: t("layout_name"), maxLength: 40,
     on: { input: e => { ed.name = e.target.value; } } });
@@ -412,8 +390,12 @@ function designer() {
                 : h("span", { className: "ph" }, t("ed_drop_many"))));
           }),
           h("button", { className: "btn ghost", disabled: w.squads.length >= LIMITS.squads, on: { click: () => { w.squads.push({ sc: null, members: [] }); render(true); } } }, "+ " + t("ed_add_squad")))))),
-      zone({ kind: "pool" }, "card pool", ...poolBox(ed, placed, id => chip(id, true),
-        folders.length > 0 && h("div", { className: "folders" }, h("span", { className: "seat-label" }, t("tab_folders")), folders)))));
+      zone({ kind: "pool" }, "card pool",
+        h("div", { className: "head" }, h("h2", {}, t("ed_pool")), h("span", { className: "count" }, pool.length)),
+        h("div", { className: "mut" }, t("ed_pool_hint")),
+        search,
+        h("div", { className: "bar" }, add, h("button", { className: "btn", style: "flex:none", on: { click: addByName } }, "+")),
+        h("div", { className: "rows poolrows" }, tree(pool)))));
 }
 
 function layoutsTab() {
@@ -583,14 +565,14 @@ function render(force) {
   document.querySelectorAll("[data-tab]").forEach(el => el.classList.toggle("on", el.dataset.tab === tab));
   document.querySelectorAll("[data-lang]").forEach(el => el.classList.toggle("on", el.dataset.lang === lang));
   const scroll = [...view.querySelectorAll(".rows, .log")].map(el => el.scrollTop);
-  view.replaceChildren({ fleet: fleetTab, groups: groupsTab, folders: foldersTab, layouts: layoutsTab, history: historyTab,
+  view.replaceChildren({ fleet: fleetTab, groups: groupsTab, layouts: layoutsTab, history: historyTab,
     settings: settingsTab }[tab]());
   view.querySelectorAll(".rows, .log").forEach((el, i) => { el.scrollTop = scroll[i] || 0; });
   guide();
 }
 
 document.querySelectorAll("[data-tab]").forEach(el =>
-  el.addEventListener("click", () => { tab = el.dataset.tab; naming = false; ed = fed = null; render(true); }));
+  el.addEventListener("click", () => { tab = el.dataset.tab; naming = false; ed = null; render(true); }));
 document.querySelectorAll("[data-lang]").forEach(el =>
   el.addEventListener("click", () => api("/api/settings", { lang: el.dataset.lang })));
 document.getElementById("help").addEventListener("click", () => api("/api/settings", { onboarded: false }));

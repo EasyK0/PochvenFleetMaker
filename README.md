@@ -16,7 +16,7 @@ Invite and kick your EVE Online fleet members from a small desktop app instead o
 | **Invite** | Running game clients that are not in the fleet are suggested. Invite all, the selected ones, the last kicked, or anyone by name |
 | **Watch list helper** | The boss becomes wing or squad commander and invited pilots land next to them, so one right click in game adds them all to the watch list |
 | **Groups** | Saved sets of pilots, for example "Out 8", to kick and invite back together |
-| **Folders** | Named sets of any characters for planning: your packs, friends, anyone added by name. Drop a whole folder into a squad |
+| **Folders** | In the layout designer the pilot list is sorted into folders you name: your packs, friends, anyone added by name. Open and close them, drag pilots between them, drop a whole folder into a squad |
 | **Layouts** | Design who sits in which wing and squad by dragging pilots into seats, or save the fleet you arranged in game. In a new fleet one button invites and arranges everyone. The designer keeps the game limits: 256 pilots, 25 wings, 25 squads per wing |
 | **History** | Every pilot who has been in a fleet you led, with an invite button |
 | **Hotkeys** | Global hotkeys that work while the game is focused: kick the group, invite back, invite all |

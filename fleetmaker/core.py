@@ -109,14 +109,26 @@ class Desk:
         return {cache[n]: n for n in names if cache.get(n)}
 
     def set_folder(self, name, ids, old=""):
-        """Save a folder of pilots under a name; no pilots deletes it. `old` is its name before a rename."""
+        """Save a folder of pilots under a name; `ids=None` deletes it. `old` is its name before a rename."""
         with self.lock:
             name = name.strip()[:40]
-            self.d["folders"].pop(old, None)
-            if ids and name:
-                self.d["folders"][name] = [int(i) for i in dict.fromkeys(ids)]
+            folders = self.d["folders"]
+            if ids is None or not name:
+                folders.pop(name, None)
             else:
-                self.d["folders"].pop(name, None)
+                if old in folders and old != name:  # a renamed folder keeps its place in the list
+                    self.d["folders"] = folders = {(name if f == old else f): v for f, v in folders.items() if f != name}
+                folders[name] = [int(i) for i in dict.fromkeys(ids)]
+            self.store.save()
+
+    def move_to_folder(self, cid, src, dst):
+        """Take a pilot out of folder `src` and put it into folder `dst`; "" means no folder."""
+        with self.lock:
+            folders = self.d["folders"]
+            if src in folders:
+                folders[src] = [c for c in folders[src] if c != cid]
+            if dst in folders and cid not in folders[dst]:
+                folders[dst].append(cid)
             self.store.save()
 
     # --- reading the fleet ---

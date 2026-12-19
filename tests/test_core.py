@@ -169,10 +169,15 @@ def test_folder_keeps_any_known_pilot_and_can_be_renamed(desk):
     assert {"id": next(iter(found)), "name": "Tala Wynn"} in desk.state()["known"]
     desk.set_folder("Friends", [*found, *found, 1003])
     assert desk.d["folders"] == {"Friends": [*found, 1003]}
+    desk.set_folder("Empty", [])
     desk.set_folder("Friends pack", [1003], old="Friends")
-    assert desk.state()["folders"] == {"Friends pack": [{"id": 1003, "name": "Dara Voss"}]}
-    desk.set_folder("Friends pack", [])
-    assert desk.d["folders"] == {} and "Out 8" in desk.d["groups"]  # groups are a separate list
+    assert desk.state()["folders"] == {"Friends pack": [{"id": 1003, "name": "Dara Voss"}], "Empty": []}  # same place
+    desk.move_to_folder(1003, "Friends pack", "Empty")
+    desk.move_to_folder(1004, "", "Empty")
+    assert desk.d["folders"] == {"Friends pack": [], "Empty": [1003, 1004]}
+    desk.move_to_folder(1004, "Empty", "")
+    desk.set_folder("Friends pack", None)
+    assert desk.d["folders"] == {"Empty": [1003]} and "Out 8" in desk.d["groups"]  # groups are a separate list
 
 
 def test_designed_layout_keeps_the_game_limits(desk):

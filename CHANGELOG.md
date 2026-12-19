@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.1] - 2026-12-19
+
+- Folders moved into the layout designer: the pilot list is now a list of folders that open and close. Drag pilots between folders, make, rename and delete folders in place.
+- The separate Folders tab is gone.
+
 ## [0.5.0] - 2026-12-19
 
 - Folders: a new tab with named sets of pilots for planning. A folder can hold any character the app knows, or one added by name.

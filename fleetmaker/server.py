@@ -48,7 +48,10 @@ class App:
                     d["groups"].pop(body["name"], None)
                 desk.store.save()
         elif path == "/api/folder":
-            desk.set_folder(body["name"], body.get("ids") or [], body.get("old", ""))
+            if body.get("do") == "move":
+                desk.move_to_folder(int(body["id"]), body.get("from", ""), body.get("to", ""))
+            else:
+                desk.set_folder(body["name"], body.get("ids"), body.get("old", ""))
         elif path == "/api/layout":
             name = body["name"].strip()[:40]
             if body.get("do") == "save":
