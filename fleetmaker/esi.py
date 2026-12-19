@@ -12,7 +12,7 @@ ESI = "https://esi.evetech.net"
 SCOPES = "esi-fleets.read_fleet.v1 esi-fleets.write_fleet.v1"
 HEADERS = {"User-Agent": "PochvenFleetMaker", "X-Compatibility-Date": "2026-11-19"}
 # Public client ID of the PochvenFleetMaker application (PKCE, no secret). Can be overridden in Settings.
-DEFAULT_CLIENT_ID = ""
+DEFAULT_CLIENT_ID = "a79b8f6bcb6941d7872e0ab857e0f117"
 
 
 class EsiError(Exception):

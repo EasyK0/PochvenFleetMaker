@@ -132,6 +132,32 @@ input::placeholder { color: #a3908a99; }
 input.hk { font: 700 12.5px Consolas, monospace; color: var(--amber); background: #000; text-align: center; cursor: pointer; width: 190px; }
 input.hk:hover { border-color: var(--amber); }
 
+/* layout designer */
+.designer { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 600px; }
+.dtop { flex-direction: row; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dtop input { width: 240px; }
+.dmain { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; min-height: 0; flex: 1; }
+.dwings { overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.wings { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.wing { gap: 8px; }
+.wing .head { margin-bottom: 0; }
+.card + .card.wing { margin-top: 0; }
+.squad { background: var(--row); border: 1.5px solid transparent; border-radius: 11px; padding: 10px; display: flex; flex-direction: column; gap: 7px; cursor: pointer; }
+.squad.target { border-color: var(--amber); }
+.squad .head { margin-bottom: 0; }
+.zone { border: 1.5px dashed var(--line); border-radius: 10px; padding: 6px 8px; min-height: 40px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.zone.over { border-color: var(--amber); background: #f0a04b14; }
+.zone.pool { border-style: solid; padding: 16px; flex-direction: column; flex-wrap: nowrap; align-items: stretch; min-height: 0; }
+.seat-label { font-size: 11px; font-weight: 700; color: var(--amber); text-transform: uppercase; letter-spacing: .05em; margin-right: 4px; }
+.ph { color: #a3908a99; font-size: 12px; }
+.who.drag { cursor: grab; background: #2a1b1c; border: 1px solid var(--line); user-select: none; }
+.who.drag:hover { border-color: var(--amber); }
+.x { border: 0; background: none; color: var(--mut); font-size: 16px; line-height: 1; padding: 0 2px; }
+.x:hover { color: #ff8a80; }
+.poolrows { margin-top: 10px; flex: 1; align-items: flex-start; }
+.pool input { margin-top: 8px; }
+.pool .bar { margin-top: 0; }
+
 /* notifications */
 #toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 9; pointer-events: none; }
 .toast { background: #241516; border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 10px; padding: 11px 16px; max-width: 380px; box-shadow: 0 10px 30px #000a; animation: slide .18s ease-out; }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - 2026-12-19
+
+- Layout designer: build a layout without a fleet. Add wings and squads, drag pilots into seats and commander seats, or click a squad and then click pilots.
+- Edit a saved layout, rename it, add pilots by character name.
+- The application Client ID is built in; logging in works without any setup.
+
 ## [0.3.1] - 2026-12-19
 
 Lower resource use.

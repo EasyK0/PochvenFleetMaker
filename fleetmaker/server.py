@@ -51,6 +51,14 @@ class App:
             name = body["name"].strip()[:40]
             if body.get("do") == "save":
                 desk.save_layout(name)
+            elif body.get("do") == "set":
+                desk.set_layout(name, body["squads"], body["pilots"])
+                if body.get("old") and body["old"] != name:  # renamed in the designer
+                    with desk.lock:
+                        d["layouts"].pop(body["old"], None)
+                        if d["settings"]["layout"] == body["old"]:
+                            d["settings"]["layout"] = name
+                        desk.store.save()
             elif body.get("do") == "apply":
                 desk.apply_layout(name)
             else:
@@ -59,6 +67,9 @@ class App:
                     if d["settings"]["layout"] == name:
                         d["settings"]["layout"] = ""
                     desk.store.save()
+        elif path == "/api/find":
+            found = desk.resolve([n.strip() for n in body["names"] if n.strip()])
+            return {**self.state(), "found": [{"id": i, "name": n} for i, n in found.items()]}
         elif path == "/api/settings":
             with desk.lock:
                 if "onboarded" in body:

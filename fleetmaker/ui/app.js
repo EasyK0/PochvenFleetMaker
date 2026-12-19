@@ -34,14 +34,16 @@ async function api(path, body) {
   } catch { /* the app was closed */ }
 }
 
+function toast(text, bad) {
+  const el = h("div", { className: "toast" + (bad ? " bad" : "") }, text);
+  document.getElementById("toasts").append(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
 function toasts() {
   const newest = S.log.length ? S.log[0].t : 0;
   if (seenLog !== null) {
-    for (const e of S.log.filter(e => e.t > seenLog).slice(0, 4).reverse()) {
-      const el = h("div", { className: "toast" + (e.key.endsWith("failed") ? " bad" : "") }, t("log_" + e.key, e.args));
-      document.getElementById("toasts").append(el);
-      setTimeout(() => el.remove(), 5000);
-    }
+    for (const e of S.log.filter(e => e.t > seenLog).slice(0, 4).reverse()) toast(t("log_" + e.key, e.args), e.key.endsWith("failed"));
   }
   seenLog = Math.max(seenLog ?? 0, newest);
 }
@@ -192,12 +194,153 @@ function groupsTab() {
     }) : h("div", { className: "empty" }, t("no_groups")));
 }
 
+// --- layout designer -------------------------------------------------------------------------------
+let ed = null, dragging = false;
+
+function knownPilots() {
+  const all = new Map();
+  for (const list of [S.chars, S.members, S.suggested, S.history, ...Object.values(S.groups),
+    ...Object.values(S.layouts).map(l => l.pilots)]) for (const p of list) all.set(p.id, p.name);
+  if (ed) for (const [id, name] of ed.extra) all.set(id, name);
+  return all;
+}
+
+function take(id) {
+  if (ed.fc === id) ed.fc = null;
+  for (const w of ed.wings) {
+    if (w.wc === id) w.wc = null;
+    for (const q of w.squads) {
+      if (q.sc === id) q.sc = null;
+      q.members = q.members.filter(m => m !== id);
+    }
+  }
+}
+
+function put(id, to) {
+  take(id);
+  const squad = to.w != null && to.s != null ? ed.wings[to.w].squads[to.s] : null;
+  if (to.kind === "fc") ed.fc = id;
+  else if (to.kind === "wc") ed.wings[to.w].wc = id;
+  else if (to.kind === "sc") { if (squad.sc != null) squad.members.push(squad.sc); squad.sc = id; }
+  else if (to.kind === "m") squad.members.push(id);
+}
+
+function openDesigner(name) {
+  const l = S.layouts[name];
+  ed = { old: name || "", name: name || "", fc: null, extra: new Map(), q: "", target: { w: 0, s: 0 },
+    wings: (l ? l.squads : [1]).map(n => ({ wc: null, squads: Array.from({ length: n }, () => ({ sc: null, members: [] })) })) };
+  for (const p of l ? l.pilots : []) {
+    ed.extra.set(p.id, p.name);
+    put(p.id, { kind: { fleet_commander: "fc", wing_commander: "wc", squad_commander: "sc" }[p.role] || "m", w: p.wing, s: p.squad });
+  }
+  render(true);
+}
+
+function saveDesigner() {
+  if (!ed.name.trim()) { document.getElementById("edname").focus(); return; }
+  const pilots = [];
+  if (ed.fc != null) pilots.push({ id: ed.fc, role: "fleet_commander", wing: 0, squad: 0 });
+  ed.wings.forEach((w, wi) => {
+    if (w.wc != null) pilots.push({ id: w.wc, role: "wing_commander", wing: wi, squad: 0 });
+    w.squads.forEach((q, si) => {
+      if (q.sc != null) pilots.push({ id: q.sc, role: "squad_commander", wing: wi, squad: si });
+      for (const m of q.members) pilots.push({ id: m, role: "squad_member", wing: wi, squad: si });
+    });
+  });
+  const body = { do: "set", name: ed.name.trim(), old: ed.old, squads: ed.wings.map(w => w.squads.length), pilots };
+  ed = null;
+  api("/api/layout", body);
+}
+
+function designer() {
+  const names = knownPilots();
+  const placed = new Set([ed.fc, ...ed.wings.flatMap(w => [w.wc, ...w.squads.flatMap(q => [q.sc, ...q.members])])].filter(x => x != null));
+  const zone = (to, cls, ...kids) => h("div", { className: "zone " + cls, on: {
+    dragover: e => { e.preventDefault(); e.currentTarget.classList.add("over"); },
+    dragleave: e => e.currentTarget.classList.remove("over"),
+    drop: e => {
+      e.preventDefault(); e.stopPropagation();
+      const id = Number(e.dataTransfer.getData("text/plain"));
+      dragging = false;
+      if (id) { put(id, to); render(true); }
+    } } }, ...kids);
+  const chip = (id, inPool) => h("span", { className: "who drag", draggable: true, title: t(inPool ? "ed_click_add" : "ed_drag"), on: {
+    dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", String(id)); e.dataTransfer.effectAllowed = "move"; },
+    dragend: () => { dragging = false; },
+    click: () => { if (inPool) { put(id, { kind: "m", ...ed.target }); render(true); } } } },
+    avatar(id, names.get(id) || ""), names.get(id) || `#${id}`,
+    !inPool && h("button", { className: "x", title: t("remove"), on: { click: stop(() => { take(id); render(true); }) } }, "×"));
+  const seat = (to, id, label) => zone(to, "seat", h("span", { className: "seat-label" }, label),
+    id != null ? chip(id) : h("span", { className: "ph" }, t("ed_drop_one")));
+  const fixTarget = () => {
+    const w = Math.min(ed.target.w, ed.wings.length - 1);
+    ed.target = { w, s: Math.min(ed.target.s, ed.wings[w].squads.length - 1) };
+  };
+
+  const nameBox = h("input", { type: "text", id: "edname", value: ed.name, placeholder: t("layout_name"), maxLength: 40,
+    on: { input: e => { ed.name = e.target.value; } } });
+  const search = h("input", { type: "text", id: "edq", value: ed.q, placeholder: t("search"),
+    on: { input: e => { ed.q = e.target.value; render(true); const q = document.getElementById("edq"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } });
+  const add = h("input", { type: "text", placeholder: t("ed_add_name"), style: "flex:1" });
+  const addByName = async () => {
+    const wanted = add.value.trim();
+    if (!wanted) return;
+    await api("/api/find", { names: [wanted] });
+    if (!ed) return;
+    for (const p of S.found || []) ed.extra.set(p.id, p.name);
+    if (!(S.found || []).length) toast(t("ed_not_found", { name: wanted }), true);
+    render(true);
+  };
+  add.addEventListener("keydown", e => { if (e.key === "Enter") addByName(); });
+  const pool = [...names].filter(([id, n]) => !placed.has(id) && n.toLowerCase().includes(ed.q.toLowerCase()))
+    .sort((a, b) => a[1].localeCompare(b[1])).slice(0, 300);
+
+  return h("div", { className: "designer" },
+    h("div", { className: "card dtop" },
+      h("h2", {}, t("ed_title")), nameBox, h("span", { className: "count" }, t("pilots", { n: placed.size })),
+      h("span", { className: "sp" }),
+      h("button", { className: "btn", on: { click: () => { ed.wings.push({ wc: null, squads: [{ sc: null, members: [] }] }); render(true); } } }, "+ " + t("ed_add_wing")),
+      h("button", { className: "btn", on: { click: () => { ed = null; render(true); } } }, t("cancel")),
+      h("button", { className: "btn red", on: { click: saveDesigner } }, t("save"))),
+    h("div", { className: "dmain" },
+      h("div", { className: "dwings" },
+        h("div", { className: "mut" }, t("ed_hint")),
+        seat({ kind: "fc" }, ed.fc, t("role_fleet_commander")),
+        h("div", { className: "wings" }, ed.wings.map((w, wi) => h("div", { className: "card wing" },
+          h("div", { className: "head" }, h("h2", {}, t("ed_wing", { n: wi + 1 })), h("span", { className: "sp" }),
+            ed.wings.length > 1 && h("button", { className: "x", title: t("delete"),
+              on: { click: () => { ed.wings.splice(wi, 1); fixTarget(); render(true); } } }, "×")),
+          seat({ kind: "wc", w: wi }, w.wc, t("role_wing_commander")),
+          w.squads.map((q, si) => {
+            const on = ed.target.w === wi && ed.target.s === si;
+            return h("div", { className: "squad" + (on ? " target" : ""), on: { click: () => { ed.target = { w: wi, s: si }; render(true); } } },
+              h("div", { className: "head" }, h("b", {}, t("ed_squad", { n: si + 1 })),
+                h("span", { className: "count" }, q.members.length + (q.sc != null ? 1 : 0)),
+                on && h("span", { className: "pill" }, t("ed_target")), h("span", { className: "sp" }),
+                w.squads.length > 1 && h("button", { className: "x", title: t("delete"),
+                  on: { click: stop(() => { w.squads.splice(si, 1); fixTarget(); render(true); }) } }, "×")),
+              seat({ kind: "sc", w: wi, s: si }, q.sc, t("role_squad_commander")),
+              zone({ kind: "m", w: wi, s: si }, "many", q.members.length ? q.members.map(m => chip(m))
+                : h("span", { className: "ph" }, t("ed_drop_many"))));
+          }),
+          h("button", { className: "btn ghost", on: { click: () => { w.squads.push({ sc: null, members: [] }); render(true); } } }, "+ " + t("ed_add_squad")))))),
+      zone({ kind: "pool" }, "card pool",
+        h("div", { className: "head" }, h("h2", {}, t("ed_pool")), h("span", { className: "count" }, pool.length)),
+        h("div", { className: "mut" }, t("ed_pool_hint")),
+        search,
+        h("div", { className: "bar" }, add, h("button", { className: "btn", style: "flex:none", on: { click: addByName } }, "+")),
+        h("div", { className: "rows poolrows" }, pool.length ? pool.map(([id]) => chip(id, true))
+          : h("div", { className: "empty" }, t("ed_pool_empty"))))));
+}
+
 function layoutsTab() {
+  if (ed) return designer();
   const name = h("input", { type: "text", placeholder: t("layout_name"), maxLength: 40 });
   const ok = S.status === "ok";
   return h("div", { className: "page" },
     h("div", { className: "card" },
-      h("div", { className: "head" }, h("h2", {}, t("tab_layouts"))),
+      h("div", { className: "head" }, h("h2", {}, t("tab_layouts")), h("span", { className: "sp" }),
+        h("button", { className: "btn amber", on: { click: () => openDesigner("") } }, "+ " + t("ed_new"))),
       h("div", { className: "mut" }, t("layouts_hint")),
       h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !ok,
         on: { click: () => name.value.trim() && api("/api/layout", { name: name.value, do: "save" }) } },
@@ -206,12 +349,14 @@ function layoutsTab() {
       const used = S.settings.layout === n;
       return h("div", { className: "card" + (used ? " used" : "") },
         h("div", { className: "head" }, h("h2", {}, n),
-          h("span", { className: "mut" }, t("layout_info", { n: l.pilots, w: l.wings, s: l.squads })),
+          h("span", { className: "mut" }, t("layout_info", { n: l.pilots.length, w: l.squads.length, s: l.squads.reduce((a, b) => a + b, 0) })),
           used && h("span", { className: "pill" }, t("layout_active")),
           h("span", { className: "sp" }),
           h("button", { className: "btn amber", disabled: !ok,
             on: { click: () => api("/api/layout", { name: n, do: "apply" }) } }, t("apply_layout"), used && key("apply_layout"))),
+        h("div", { className: "chips" }, l.pilots.slice(0, 40).map(p => h("span", { className: "who" }, avatar(p.id, p.name), p.name))),
         h("div", { className: "bar left" },
+          h("button", { className: "btn", on: { click: () => openDesigner(n) } }, t("ed_edit")),
           h("button", { className: "btn", on: { click: () => api("/api/settings", { layout: used ? "" : n }) } },
             t(used ? "layout_off" : "layout_on")),
           h("button", { className: "btn ghost", on: { click: () => api("/api/layout", { name: n, do: "delete" }) } }, t("delete"))));
@@ -346,7 +491,7 @@ function settingsTab() {
 function render(force) {
   if (!S) return;
   // A background update must not wipe a field the user is typing in; it is retried on the next poll.
-  if (!force && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) { stale = true; return; }
+  if (!force && (dragging || ["INPUT", "SELECT"].includes(document.activeElement.tagName))) { stale = true; return; }
   stale = false;
   lang = I18N[S.settings.lang] ? S.settings.lang
     : ({ ru: "ru", zh: "zh" })[navigator.language.slice(0, 2)] || "en";
@@ -362,7 +507,7 @@ function render(force) {
 }
 
 document.querySelectorAll("[data-tab]").forEach(el =>
-  el.addEventListener("click", () => { tab = el.dataset.tab; naming = false; render(true); }));
+  el.addEventListener("click", () => { tab = el.dataset.tab; naming = false; ed = null; render(true); }));
 document.querySelectorAll("[data-lang]").forEach(el =>
   el.addEventListener("click", () => api("/api/settings", { lang: el.dataset.lang })));
 document.getElementById("help").addEventListener("click", () => api("/api/settings", { onboarded: false }));

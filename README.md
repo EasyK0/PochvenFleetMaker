@@ -16,7 +16,7 @@ Invite and kick your EVE Online fleet members from a small desktop app instead o
 | **Invite** | Running game clients that are not in the fleet are suggested. Invite all, the selected ones, the last kicked, or anyone by name |
 | **Watch list helper** | The boss becomes wing or squad commander and invited pilots land next to them, so one right click in game adds them all to the watch list |
 | **Groups** | Saved sets of pilots, for example "Out 8", to kick and invite back together |
-| **Layouts** | Remembers everyone's wing and squad. In a new fleet one button invites and arranges all of them |
+| **Layouts** | Design who sits in which wing and squad by dragging pilots into seats, or save the fleet you arranged in game. In a new fleet one button invites and arranges everyone |
 | **History** | Every pilot who has been in a fleet you led, with an invite button |
 | **Hotkeys** | Global hotkeys that work while the game is focused: kick the group, invite back, invite all |
 
@@ -37,7 +37,7 @@ Requires Windows 10/11 and [Python 3.11+](https://www.python.org/downloads/).
 3. Open **Settings** and press **Log in character** for each character that leads your fleets.
 4. Form a fleet in game and press **Refresh**.
 
-If you run from source without a built-in Client ID, create an application at [developers.eveonline.com](https://developers.eveonline.com/applications) with the scopes `esi-fleets.read_fleet.v1` and `esi-fleets.write_fleet.v1` and the callback URL `http://localhost:8766/callback`, then paste its Client ID in Settings. No secret is needed.
+The Client ID of the PochvenFleetMaker application is built in. To use your own instead, create an application at [developers.eveonline.com](https://developers.eveonline.com/applications) with the scopes `esi-fleets.read_fleet.v1` and `esi-fleets.write_fleet.v1` and the callback URL `http://localhost:8766/callback`, then paste its Client ID in Settings. No secret is needed.
 
 Try it without an account: `python -m fleetmaker --demo` shows a made-up fleet.
 

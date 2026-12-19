@@ -229,6 +229,23 @@ class Desk:
             self.store.save()
             self.say("layout_saved", name=name)
 
+    def set_layout(self, name, squads, pilots):
+        """Store a layout drawn in the designer. Seats that do not exist in it are dropped."""
+        roles = ("fleet_commander", "wing_commander", "squad_commander", "squad_member")
+        squads = [max(1, min(int(n), 50)) for n in squads][:25] or [1]
+        kept = {}
+        for p in pilots:
+            wing, squad = int(p.get("wing", 0)), int(p.get("squad", 0))
+            if p["role"] in roles and 0 <= wing < len(squads) and 0 <= squad < squads[wing]:
+                kept[int(p["id"])] = {"id": int(p["id"]), "role": p["role"], "wing": wing, "squad": squad}
+        with self.lock:
+            if not name:
+                return
+            self._learn_names(kept)
+            self.d["layouts"][name] = {"squads": squads, "pilots": list(kept.values())}
+            self.store.save()
+            self.say("layout_saved", name=name)
+
     def _positions(self, name, token):
         """Saved layout -> {character id: position for ESI}. Creates the wings and squads that are missing."""
         layout = self.d["layouts"].get(name)
@@ -380,7 +397,8 @@ class Desk:
                 "history": [{"id": int(c), **h} for c, h in self.d["history"].items()],
                 "groups": {g: [{"id": c, "name": self.name(c)} for c in ids]
                            for g, ids in self.d["groups"].items()},
-                "layouts": {n: {"pilots": len(v["pilots"]), "wings": len(v["squads"]), "squads": sum(v["squads"])}
+                "layouts": {n: {"squads": v["squads"],
+                                "pilots": [dict(p, name=self.name(p["id"])) for p in v["pilots"]]}
                             for n, v in self.d["layouts"].items()},
                 "chars": [{"id": int(c), "name": v["name"], "expired": int(c) in self.expired}
                           for c, v in self.d["chars"].items()],

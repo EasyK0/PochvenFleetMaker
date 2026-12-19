@@ -148,3 +148,17 @@ def test_hotkey_reads_the_fleet_again_when_its_data_is_old(desk):
     desk.esi.rows = [r for r in desk.esi.rows if r["character_id"] != 1004]  # left in game since the last look
     desk.action("kick_group")
     assert desk.last_kicked == list(range(1005, 1012))
+
+
+def test_designed_layout_is_applied(desk):
+    desk.set_layout("Drawn", [1, 2], [
+        {"id": 1000, "role": "fleet_commander"},
+        {"id": 1001, "role": "wing_commander", "wing": 1},
+        {"id": 1015, "role": "squad_member", "wing": 1, "squad": 1},
+        {"id": 1016, "role": "squad_member", "wing": 7, "squad": 0},  # no such wing: dropped
+    ])
+    assert [p["id"] for p in desk.d["layouts"]["Drawn"]["pilots"]] == [1000, 1001, 1015]
+    desk.apply_layout("Drawn")
+    seats = {r["character_id"]: (r["role"], r["wing_id"], r["squad_id"]) for r in desk.esi.rows}
+    assert seats[1001] == ("wing_commander", 11, -1)
+    assert desk.esi.invites == [{"role": "squad_member", "wing_id": 11, "squad_id": 111, "character_id": 1015}]
