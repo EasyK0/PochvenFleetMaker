@@ -292,7 +292,7 @@ def test_broken_or_partial_data_file_starts_clean(tmp_path):
     path.write_text('{"layouts": null, "settings": {"hotkeys": null, "lang": "ru"}}', "utf-8")
     store = Store(path)
     assert store.data["layouts"] == {} and store.data["settings"]["lang"] == "ru"
-    assert store.data["settings"]["hotkeys"]["kick_group"] == "Ctrl+Shift+K"
+    assert store.data["settings"]["hotkeys"]["kick_group"] == "Ctrl+Alt+F8"
 
 
 def test_kicked_pilot_still_in_the_cached_list_is_not_a_rejoin(desk):
@@ -362,3 +362,63 @@ def test_unreadable_login_answer_gives_a_message(desk):
     desk.esi.exchange = lambda *a: {"access_token": "no.jwt", "refresh_token": "x"}
     desk.esi.who = Esi.who
     assert app.callback({"state": ["s"], "code": ["c"]}).startswith("Login failed")
+
+
+def test_old_default_hotkeys_move_to_the_new_ones(tmp_path):
+    path = tmp_path / "data.json"
+    path.write_text('{"settings": {"hotkeys": {"kick_group": "Ctrl+Alt+K", "invite_back": "Ctrl+Q"}}}', "utf-8")
+    hotkeys = Store(path).data["settings"]["hotkeys"]
+    assert hotkeys["kick_group"] == "Ctrl+Alt+F8" and hotkeys["invite_back"] == "Ctrl+Q"
+
+
+def test_kick_and_quick_invite_back_with_a_cached_list(desk):
+    cached = [dict(r) for r in desk.esi.rows]
+    desk.action("kick_group")
+    desk.action("invite_back")
+    desk.esi.members = lambda fleet_id, token: [dict(r) for r in cached]  # ESI still lists the kicked pilots
+    desk.next_poll = 0
+    desk.poll()
+    assert len(desk.pending) == 8 and desk.d["history"]["1004"]["times"] == 1
+    desk.action("invite_back")
+    assert len(desk.esi.invites) == 8
+
+
+def test_removing_the_boss_login_while_esi_is_down(desk):
+    desk.d["chars"]["1001"] = {"name": PILOTS[1], "refresh": desk.store.protect("1001")}
+    desk.esi.fleet_of = fail(0)
+    desk.remove_login(1000)
+    assert desk.boss is None and desk.status == "offline"
+    desk.poll()
+    desk.invite([1012])  # no crash, nothing to do without a boss
+
+
+def test_esi_without_answer_waits_and_says_so_once(desk):
+    clock = [1000.0]
+    desk.now = lambda: clock[0]
+    calls = []
+
+    def members(fleet_id, token):
+        calls.append(1)
+        raise EsiError(0, "timed out")
+    desk.esi.members = members
+    desk.next_poll = 0
+    desk.poll()
+    assert desk.next_poll == 1015 and desk.offline and desk.log[0]["key"] == "offline_failed"
+    clock[0] = 1010
+    desk.action("kick_group")  # a hotkey does not read ESI again while it waits
+    desk.poll()
+    assert len(calls) == 1 and [e["key"] for e in desk.log].count("offline_failed") == 1
+
+
+def test_pilot_from_a_seat_leaves_its_other_folders(desk):
+    desk.set_folder("A", [1003])
+    desk.set_folder("B", [])
+    desk.move_to_folder(1003, "\u0000seat", "B")
+    assert desk.d["folders"] == {"A": [], "B": [1003]}
+
+
+def test_arrange_twice_sends_one_invite(desk):
+    desk.set_layout("L", [1], [{"id": 1015, "role": "squad_member"}])
+    desk.apply_layout("L")
+    desk.apply_layout("L")
+    assert len(desk.esi.invites) == 1

@@ -1,6 +1,7 @@
 """Fleet logic: find the boss, list members, invite, kick, history. No I/O of its own."""
 import threading
 import time
+from datetime import datetime
 
 from .esi import DEFAULT_CLIENT_ID, EsiError
 
@@ -11,6 +12,14 @@ LOG_SIZE = 100
 # Fleet limits of the game: 256 pilots, 25 wings, 25 squads per wing (a squad may hold the whole fleet).
 MAX_PILOTS, MAX_WINGS, MAX_SQUADS = 256, 25, 25
 PLAIN = {"role": "squad_member"}
+
+
+def joined_at(member):
+    """ESI's join_time of a fleet member as a Unix time, or None."""
+    try:
+        return datetime.fromisoformat(member["join_time"]).timestamp()  # Python 3.11+ reads the Z
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def temporary(error):
@@ -39,6 +48,8 @@ class Desk:
         self.log = []
         self.next_poll = 0
         self.loaded_at = 0
+        self.quiet_until = 0    # no fleet reads before this time: ESI did not answer or asked to slow down
+        self.offline = False    # the last read of the known fleet got no answer
         self.watching = True    # is the window open and visible; the main loop keeps this up to date
 
     # --- helpers ---
@@ -56,7 +67,9 @@ class Desk:
         cached = self.tokens.get(cid)
         if cached and cached[1] > self.now() + 30:
             return cached[0]
-        char = self.d["chars"][str(cid)]
+        char = self.d["chars"].get(str(cid))
+        if not char:  # the login was removed
+            raise EsiError(401, "this character is not logged in")
         try:
             saved = self.store.unprotect(char["refresh"])
         except (OSError, ValueError):  # saved on another PC or Windows account: DPAPI cannot open it
@@ -91,6 +104,9 @@ class Desk:
             self.d["chars"].pop(str(cid), None)
             self.tokens.pop(cid, None)
             self.expired.discard(cid)
+            if cid == self.boss:  # its fleet cannot be read any more, even if the refresh below finds nothing
+                self.boss = self.fleet_id = None
+                self.members = []
             self.store.save()
             self.refresh()
 
@@ -147,8 +163,11 @@ class Desk:
         """Take a pilot out of folder `src` and put it into folder `dst`; "" means no folder."""
         with self.lock:
             folders = self.d["folders"]
-            if src in folders:
-                folders[src] = [c for c in folders[src] if c != cid]
+            # A pilot that comes from no folder (a seat of the layout, the "no folder" list) leaves every folder,
+            # so it is never in two.
+            for f in [src] if src in folders else list(folders):
+                if f in folders:
+                    folders[f] = [c for c in folders[f] if c != cid]
             if dst in folders and cid not in folders[dst]:
                 folders[dst].append(cid)
             self.store.save()
@@ -198,9 +217,14 @@ class Desk:
             try:
                 rows = self.esi.members(self.fleet_id, self.token(self.boss))
             except EsiError as e:
-                if e.status in (420, 429):  # ESI asks to slow down: no more calls for a minute
-                    self.next_poll = self.now() + 60
                 if temporary(e):
+                    # Wait before the next read: a minute when ESI asks to slow down, else 15 s. Every read
+                    # that hangs holds the lock, and the window and the hotkeys wait for it.
+                    self.quiet_until = self.now() + (60 if e.status in (420, 429) else 15)
+                    self.next_poll = max(self.next_poll, self.quiet_until)
+                    if not self.offline:
+                        self.offline = True
+                        self.say("offline_failed")
                     return
                 self.refresh()
                 return
@@ -212,11 +236,12 @@ class Desk:
             for cid, t in list(self.kicked_at.items()):
                 if self.now() - t > KICKED_SECONDS:
                     del self.kicked_at[cid]
-            rows = [m for m in rows if m["character_id"] not in self.kicked_at]
+            rows = [m for m in rows if not self._kicked_still_listed(m)]
         before = set() if new_fleet else {m["character_id"] for m in self.members}
         ids = {m["character_id"] for m in rows}
         self._learn_names(ids | {m["ship_type_id"] for m in rows} | {m["solar_system_id"] for m in rows})
         self.boss, self.fleet_id, self.members, self.status = boss, fleet_id, rows, "ok"
+        self.offline = False
         self.loaded_at = self.now()
         if new_fleet:
             self.say("boss_found", name=self.name(boss))
@@ -234,6 +259,15 @@ class Desk:
         for cid in list(self.pending):
             if cid in ids or self.now() - self.pending[cid] > PENDING_SECONDS:
                 del self.pending[cid]
+
+    def _kicked_still_listed(self, member):
+        """True for an entry of a pilot kicked a moment ago that joined before the kick: an old cached copy.
+        A pilot who accepted a new invite since then has a newer join time and counts as joined."""
+        kicked = self.kicked_at.get(member["character_id"])
+        if kicked is None:
+            return False
+        joined = joined_at(member)
+        return joined is None or joined <= kicked
 
     # --- actions ---
     def _slot(self, token, move_boss=True):
@@ -356,7 +390,7 @@ class Desk:
                     self.say("move_pilot_failed", name=self.name(cid), error=e.message)
             if moved:
                 self.say("moved", n=moved)
-            self.invite([cid for cid in positions if cid not in inside], positions)
+            self.invite([cid for cid in positions if cid not in inside and cid not in self.pending], positions)
 
     def invite(self, ids, positions=None):
         with self.lock:
@@ -400,7 +434,6 @@ class Desk:
                         plain = {k: body[k] for k in ("wing_id", "squad_id")} if "squad_id" in body else {}
                         self.esi.invite(self.fleet_id, token, {**PLAIN, **plain, "character_id": cid})
                     self.pending[cid] = self.now()
-                    self.kicked_at.pop(cid, None)
                     sent += 1
                 except EsiError as e:
                     self.say("invite_failed", name=self.name(cid), error=e.message)
@@ -455,7 +488,7 @@ class Desk:
                         self.say("no_boss_failed")
                         return
                 self.running = self.resolve(self.list_clients())
-                if self.now() - self.loaded_at > 5:
+                if self.now() - self.loaded_at > 5 and self.now() >= self.quiet_until:
                     self._fetch()
             if name == "kick_group":
                 self.kick(self.d["groups"].get(self.d["settings"]["hotkey_group"], []))

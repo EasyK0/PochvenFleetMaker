@@ -209,6 +209,7 @@ let ed = null, dragging = false;
 // Fleet limits of the game. A squad may hold up to the whole fleet.
 const LIMITS = { pilots: 256, wings: 25, squads: 25 };
 const FROM = "application/x-folder";  // drag data: the folder a dragged pilot comes from
+const SEAT = "\u0000seat";            // ... or a seat of the layout, which is no folder
 const closed = new Set(JSON.parse(localStorage.fmClosed || "[]"));  // folders shut in the pilot list
 const FOLDER_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.5h8.4A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>';
 
@@ -298,7 +299,7 @@ function designer() {
     toast(t("ed_folder_added", { name: g, n: added < 0 ? free.length : added }));
     render(true);
   };
-  const chip = (id, inPool, folder = "") => h("span", { className: "who drag", draggable: true, title: t(inPool ? "ed_click_add" : "ed_drag"), on: {
+  const chip = (id, inPool, folder = SEAT) => h("span", { className: "who drag", draggable: true, title: t(inPool ? "ed_click_add" : "ed_drag"), on: {
     dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", String(id)); e.dataTransfer.setData(FROM, folder); e.dataTransfer.effectAllowed = "move"; },
     dragend: () => { dragging = false; },
     click: () => { if (inPool) { put(id, { kind: "m", ...ed.target }); render(true); } } } },
@@ -514,7 +515,7 @@ function historyTab() {
 function hotkeyWarn(name) {
   const k = S.settings.hotkeys[name] || "";
   if (/^(Shift\+)?[A-Z0-9]$/i.test(k)) return "hotkey_bare";
-  if (/^Ctrl\+Alt\+[A-Z0-9]$/i.test(k)) return "hotkey_altgr";
+  if (/^Ctrl\+Alt\+(Shift\+)?[A-Z0-9]$/i.test(k)) return "hotkey_altgr";
   if (/Numpad\d$/i.test(k)) return "hotkey_numlock";
   return null;
 }

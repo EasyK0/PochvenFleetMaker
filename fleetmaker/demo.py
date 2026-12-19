@@ -1,4 +1,6 @@
 """A made-up fleet for `--demo`, screenshots and tests. Nothing here talks to the internet."""
+from datetime import UTC, datetime
+
 from .esi import EsiError
 
 PILOTS = ["Aiko Kanzaki", "Boris Renko", "Cael Lumen", "Dara Voss", "Eli Marrow", "Finn Tarsis",
@@ -19,12 +21,13 @@ class FakeEsi:
         self.moves = []
 
     def _row(self, cid, wing=10, squad=100):
-        return {"character_id": cid, "ship_type_id": 33472 if cid == 1003 else 47466,
+        return {"character_id": cid, "ship_type_id": 33472 if cid == 1003 else 47466, "join_time": "2026-01-01T00:00:00Z",
                 "solar_system_id": 30001381, "role": "squad_member", "wing_id": wing, "squad_id": squad}
 
     def accept(self, cid):
         body = next(b for b in self.invites if b["character_id"] == cid)
-        self.rows.append({**self._row(cid), "wing_id": -1, "squad_id": -1, **body})
+        joined = datetime.now(UTC).isoformat()
+        self.rows.append({**self._row(cid), "wing_id": -1, "squad_id": -1, "join_time": joined, **body})
 
     def refresh(self, client_id, refresh_token):
         return {"access_token": "tok-" + refresh_token, "refresh_token": refresh_token, "expires_in": 1200}

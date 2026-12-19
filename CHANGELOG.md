@@ -4,11 +4,15 @@
 
 - The app starts even when its data file was saved on another PC or Windows account: such logins show as expired and can be logged in again. Before, it closed on every start.
 - A data file that cannot be read (for example after a power loss) no longer stops the app from starting; a copy of it is kept next to it. Data is written to disk before it replaces the old file.
-- New default hotkeys Ctrl+Shift+K, B, I and L. Ctrl+Alt is AltGr on many keyboards, so Ctrl+Alt+L also fired when typing "ł". Hotkeys you set yourself are kept, with a warning for Ctrl+Alt with a letter.
+- New default hotkeys Ctrl+Alt+F8, F9, F10 and F11. Ctrl+Alt is AltGr on many keyboards, so the old Ctrl+Alt+L also fired when typing "ł", and Ctrl+Shift with a letter would take shortcuts of other programs. Hotkeys still on the old defaults move to the new ones; hotkeys you changed stay, with a warning for Ctrl+Alt with a letter.
 - Warnings for a letter with only Shift (it takes capital letters from every program) and for numpad hotkeys (they need NumLock on).
 - A pilot kicked a moment ago no longer shows up as joined again, and the kick no longer adds to their count in History.
 - When the EVE servers do not answer during a refresh, the known fleet is kept; with no fleet known the app says the servers do not answer instead of "no fleet".
-- When ESI asks to slow down, the app waits a minute instead of asking again at once.
+- When ESI asks to slow down, the app waits a minute instead of asking again at once, hotkeys included. When ESI does not answer, the app says so once and waits 15 s between tries, so the window and the hotkeys do not hang.
+- Removing the login of the fleet boss while ESI does not answer no longer breaks every action.
+- Kick and then invite back at once no longer counts the pilots as joined again or sends their invites twice.
+- "Arrange layout" pressed twice no longer invites waiting pilots again.
+- A pilot dragged from a seat of the layout onto a folder leaves their other folders instead of showing up twice.
 - An invite to a commander seat of the layout that is already taken falls back to a plain invite.
 - Saved data can no longer be written by two parts of the app at the same moment.
 - A layout saved from a fleet without wings opens and works in the designer.

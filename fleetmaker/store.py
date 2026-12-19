@@ -23,11 +23,16 @@ DEFAULTS = {
         "client_id": "",
         "boss_position": "wing",  # wing | squad | none
         "hotkey_group": "",
-        # Not Ctrl+Alt: on many keyboards AltGr is Ctrl+Alt, so Ctrl+Alt+L would also catch AltGr+L ("ł").
-        "hotkeys": {"kick_group": "Ctrl+Shift+K", "invite_back": "Ctrl+Shift+B", "invite_all": "Ctrl+Shift+I",
-                    "apply_layout": "Ctrl+Shift+L"},
+        # F keys: AltGr is Ctrl+Alt on many keyboards, so Ctrl+Alt+letter also catches typed letters (AltGr+L
+        # is "ł"), and Ctrl+Shift+letter takes common shortcuts from other programs. AltGr+F key types nothing.
+        # Not F12: Windows keeps it for debuggers and RegisterHotKey must not use it.
+        "hotkeys": {"kick_group": "Ctrl+Alt+F8", "invite_back": "Ctrl+Alt+F9", "invite_all": "Ctrl+Alt+F10",
+                    "apply_layout": "Ctrl+Alt+F11"},
     },
 }
+# Defaults of 0.5.4 and earlier. Saved hotkeys still set to these get the new defaults; changed ones stay.
+OLD_HOTKEYS = {"kick_group": "Ctrl+Alt+K", "invite_back": "Ctrl+Alt+B", "invite_all": "Ctrl+Alt+I",
+               "apply_layout": "Ctrl+Alt+L"}
 
 
 class _Blob(ctypes.Structure):
@@ -63,8 +68,9 @@ class Store:
             # A value of the wrong kind (for example null) falls back to its default instead of crashing later.
             saved = {k: v for k, v in saved.items() if k not in DEFAULTS or isinstance(v, type(DEFAULTS[k]))}
             settings = {**self.data["settings"], **saved.get("settings", {})}
-            hotkeys = settings.get("hotkeys")
-            settings["hotkeys"] = {**DEFAULTS["settings"]["hotkeys"], **(hotkeys if isinstance(hotkeys, dict) else {})}
+            hotkeys = settings.get("hotkeys") if isinstance(settings.get("hotkeys"), dict) else {}
+            hotkeys = {k: v for k, v in hotkeys.items() if OLD_HOTKEYS.get(k) != v}
+            settings["hotkeys"] = {**DEFAULTS["settings"]["hotkeys"], **hotkeys}
             self.data.update(saved)
             self.data["settings"] = settings
 
