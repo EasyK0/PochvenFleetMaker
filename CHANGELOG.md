@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.6] - 2026-12-22
+
+- "Arrange layout" can swap commanders: before, the game refused the move because the seat was still taken, and both stayed where they were.
+- Leaving the layout designer through a tab asks first when there are changes that are not saved.
+- A group, layout, folder or pilot name being typed is no longer wiped by a click elsewhere on the page.
+
 ## [0.5.5] - 2026-12-19
 
 - The app starts even when its data file was saved on another PC or Windows account: such logins show as expired and can be logged in again. Before, it closed on every start.

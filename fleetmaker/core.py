@@ -382,9 +382,17 @@ class Desk:
             moved = 0
             # Plain members first, so commander seats are free before the new commanders move in.
             for cid, body in sorted(moves, key=lambda m: m[1]["role"] != "squad_member"):
+                seat = {"wing_id": -1, "squad_id": -1, **body}
+                holder = next((other for other, _ in moves if other != cid and body["role"] != "squad_member"
+                               and all(inside[other][k] == seat[k] for k in seat)), None)
                 try:
+                    if holder:  # two commanders change places: one waits as a plain member until its own move
+                        wing = self._wings(token)[0]
+                        wait = {"role": "squad_member", "wing_id": wing["id"], "squad_id": wing["squads"][0]["id"]}
+                        self.esi.move(self.fleet_id, token, holder, wait)
+                        inside[holder].update(wait)
                     self.esi.move(self.fleet_id, token, cid, body)
-                    inside[cid].update({"wing_id": -1, "squad_id": -1, **body})
+                    inside[cid].update(seat)
                     moved += 1
                 except EsiError as e:
                     self.say("move_pilot_failed", name=self.name(cid), error=e.message)

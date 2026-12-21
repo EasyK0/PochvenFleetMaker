@@ -323,6 +323,30 @@ def test_error_limit_slows_down_and_keeps_the_fleet(desk):
     assert desk.boss == 1000 and desk.next_poll == 1060
 
 
+def test_layout_swaps_commanders(desk):
+    """The game refuses a commander seat that somebody still holds."""
+    move = desk.esi.move
+
+    def strict_move(fleet_id, token, cid, body):
+        seat = {"wing_id": -1, "squad_id": -1, **body}
+        if body["role"] != "squad_member" and any(
+                r["character_id"] != cid and all(r[k] == seat[k] for k in seat) for r in desk.esi.rows):
+            raise EsiError(422, "seat taken")
+        move(fleet_id, token, cid, body)
+
+    desk.esi.move = strict_move
+    first = [{"id": 1000, "role": "fleet_commander"}, {"id": 1001, "role": "wing_commander"},
+             {"id": 1002, "role": "squad_commander"}, {"id": 1003, "role": "squad_member"}]
+    turned = [{**p, "id": q["id"]} for p, q in zip(first, [first[2], first[0], first[1], first[3]], strict=True)]
+    desk.set_layout("First", [1], first)
+    desk.set_layout("Turned", [1], turned)
+    for name, pilots in (("First", first), ("Turned", turned), ("First", first)):
+        desk.apply_layout(name)
+        roles = {r["character_id"]: r["role"] for r in desk.esi.rows}
+        assert {p["id"]: roles[p["id"]] for p in pilots} == {p["id"]: p["role"] for p in pilots}
+    assert not [e for e in desk.log if e["key"].endswith("failed")]
+
+
 def test_taken_commander_seat_falls_back_to_a_plain_invite(desk):
     desk.set_layout("L", [1], [{"id": 1012, "role": "squad_commander"}])
     real = desk.esi.invite

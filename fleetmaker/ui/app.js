@@ -150,7 +150,7 @@ function fleetTab() {
         : h("div", { className: "empty" }, t(ok ? "no_members" : "no_fleet_yet"))));
 
   const nameBox = h("input", { type: "text", placeholder: t("by_name"), style: "flex:1" });
-  const byName = () => { if (nameBox.value.trim()) api("/api/invite", { names: [nameBox.value] }); };
+  const byName = () => { if (nameBox.value.trim()) { api("/api/invite", { names: [nameBox.value] }); nameBox.value = ""; } };
   nameBox.addEventListener("keydown", e => { if (e.key === "Enter") byName(); });
   const suggested = h("div", { className: "card" },
     h("div", { className: "head" }, h("h2", {}, t("suggested")), h("span", { className: "count" }, S.suggested.length),
@@ -185,7 +185,7 @@ function groupsTab() {
       h("div", { className: "head" }, h("h2", {}, t("tab_groups"))),
       h("div", { className: "mut" }, t("groups_hint")),
       h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !picked.length,
-        on: { click: () => name.value.trim() && replaceOk(S.groups, name.value) && api("/api/group", { name: name.value, ids: picked }) } },
+        on: { click: () => name.value.trim() && replaceOk(S.groups, name.value) && (api("/api/group", { name: name.value, ids: picked }), name.value = "") } },
         t("save_group", { n: picked.length })))),
     Object.keys(S.groups).length ? Object.entries(S.groups).map(([g, pilots]) => {
       const used = S.settings.hotkey_group === g;
@@ -257,12 +257,11 @@ function openDesigner(name) {
     ed.extra.set(p.id, p.name);
     put(p.id, { kind: { fleet_commander: "fc", wing_commander: "wc", squad_commander: "sc" }[p.role] || "m", w: p.wing, s: p.squad });
   }
+  ed.start = JSON.stringify(drawn());
   render(true);
 }
 
-function saveDesigner() {
-  if (!ed.name.trim()) { document.getElementById("edname").focus(); return; }
-  if (!replaceOk(S.layouts, ed.name, ed.old)) return;
+function drawn() {
   const pilots = [];
   if (ed.fc != null) pilots.push({ id: ed.fc, role: "fleet_commander", wing: 0, squad: 0 });
   ed.wings.forEach((w, wi) => {
@@ -272,7 +271,13 @@ function saveDesigner() {
       for (const m of q.members) pilots.push({ id: m, role: "squad_member", wing: wi, squad: si });
     });
   });
-  const body = { do: "set", name: ed.name.trim(), old: ed.old, squads: ed.wings.map(w => w.squads.length), pilots };
+  return { do: "set", name: ed.name.trim(), old: ed.old, squads: ed.wings.map(w => w.squads.length), pilots };
+}
+
+function saveDesigner() {
+  if (!ed.name.trim()) { document.getElementById("edname").focus(); return; }
+  if (!replaceOk(S.layouts, ed.name, ed.old)) return;
+  const body = drawn();
   ed = null;
   api("/api/layout", body);
 }
@@ -320,7 +325,7 @@ function designer() {
       : h("span", { className: "ph" }, t(f ? "ed_fold_empty" : "ed_pool_empty"))));
   const toggle = f => { if (!closed.delete(f)) closed.add(f); localStorage.fmClosed = JSON.stringify([...closed]); render(true); };
   const folderName = h("input", { type: "text", placeholder: t("folder_new"), maxLength: 40, style: "flex:1" });
-  const addNewFolder = () => { const n = folderName.value.trim(); if (n && !S.folders[n]) api("/api/folder", { name: n, ids: [] }); };
+  const addNewFolder = () => { const n = folderName.value.trim(); if (n && !S.folders[n]) { api("/api/folder", { name: n, ids: [] }); folderName.value = ""; } };
   folderName.addEventListener("keydown", e => { if (e.key === "Enter") addNewFolder(); });
   const newFolder = h("div", { className: "bar" }, folderName, h("button", { className: "btn", style: "flex:none", on: { click: addNewFolder } }, "+"));
   const tree = list => {
@@ -364,6 +369,7 @@ function designer() {
   const addByName = async () => {
     const wanted = add.value.trim();
     if (!wanted) return;
+    add.value = "";
     await api("/api/find", { names: [wanted] });
     if (!ed) return;
     for (const p of S.found || []) ed.extra.set(p.id, p.name);
@@ -424,7 +430,7 @@ function layoutsTab() {
         h("button", { className: "btn amber", on: { click: () => openDesigner("") } }, "+ " + t("ed_new"))),
       h("div", { className: "mut" }, t("layouts_hint")),
       h("div", { className: "bar" }, name, h("button", { className: "btn red", disabled: !ok,
-        on: { click: () => name.value.trim() && replaceOk(S.layouts, name.value) && api("/api/layout", { name: name.value, do: "save" }) } },
+        on: { click: () => name.value.trim() && replaceOk(S.layouts, name.value) && (api("/api/layout", { name: name.value, do: "save" }), name.value = "") } },
         t("save_layout")))),
     Object.keys(S.layouts).length ? Object.entries(S.layouts).map(([n, l]) => {
       const used = S.settings.layout === n;
@@ -596,16 +602,23 @@ function render(force) {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-tab]").forEach(el => el.classList.toggle("on", el.dataset.tab === tab));
   document.querySelectorAll("[data-lang]").forEach(el => el.classList.toggle("on", el.dataset.lang === lang));
+  // Names typed but not sent yet; a field empties itself when it is sent.
+  const boxes = () => [...view.querySelectorAll("input[type=text][placeholder]:not([id]):not([readonly])")];
+  const typed = new Map(boxes().map(el => [el.placeholder, el.value]));
   const scroll = [...view.querySelectorAll(".rows, .log")].map(el => el.scrollTop);
   view.replaceChildren({ fleet: fleetTab, groups: groupsTab, layouts: layoutsTab, history: historyTab,
     settings: settingsTab }[tab]());
+  for (const el of boxes()) el.value ||= typed.get(el.placeholder) || "";
   view.querySelectorAll(".rows, .log").forEach((el, i) => { el.scrollTop = scroll[i] || 0; });
   if (refocus && !force) view.querySelector(`input[placeholder="${CSS.escape(refocus)}"]`)?.focus();
   guide();
 }
 
 document.querySelectorAll("[data-tab]").forEach(el =>
-  el.addEventListener("click", () => { tab = el.dataset.tab; naming = false; ed = null; render(true); }));
+  el.addEventListener("click", () => {
+    if (ed && JSON.stringify(drawn()) !== ed.start && !sure("confirm_discard")) return;
+    tab = el.dataset.tab; naming = false; ed = null; render(true);
+  }));
 document.querySelectorAll("[data-lang]").forEach(el =>
   el.addEventListener("click", () => api("/api/settings", { lang: el.dataset.lang })));
 document.getElementById("help").addEventListener("click", () => api("/api/settings", { onboarded: false }));
