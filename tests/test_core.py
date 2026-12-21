@@ -76,6 +76,7 @@ def test_invite_all_skips_pending(desk):
 
 def test_history_counts_rejoin(desk):
     desk.kick([1001])
+    desk.kicked_at[1001] -= 1  # on Windows the kick and the new join can fall into the same clock tick
     desk.poll()
     desk.invite([1001])
     desk.esi.accept(1001)
