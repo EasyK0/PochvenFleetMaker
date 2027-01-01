@@ -481,7 +481,7 @@ function guide() {
         h("div", {}, hotkeyBox(name), h("span", {}, t("hk_" + name),
           S.hotkeys_failed.includes(name) && h("span", { className: "warn" }, " " + t("hotkey_failed")),
           hotkeyWarn(name) && h("span", { className: "warn" }, " " + t(hotkeyWarn(name))))))),
-      cards(["g_done_1", "g_done_3", "g_done_4"]), nav(true)],
+      cards(["g_done_1", "g_done_2", "g_done_3"]), nav(true)],
   ];
   box.replaceChildren(h("div", { className: "shade" }, h("div", { className: "wizard" },
     h("aside", {},
