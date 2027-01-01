@@ -89,9 +89,8 @@ function banner(ok) {
         h("span", { className: done ? "done" : "" }, h("i", {}, done ? "✓" : i + 1), t(k))))),
     h("div", { className: "stat" },
       h("div", {}, h("b", {}, S.running), h("span", { className: "mut" }, t("clients")))),
-    S.status === "no_client_id" ? h("button", { className: "btn amber", on: { click: () => { tab = "settings"; render(true); } } }, t("tab_settings"))
-      : !logged ? h("button", { className: "btn amber", on: { click: () => api("/api/login", {}) } }, t("login"))
-        : h("button", { className: "btn amber", on: { click: act("refresh") } }, t("refresh"), h("kbd", {}, "F5")));
+    !logged ? h("button", { className: "btn amber", on: { click: () => api("/api/login", {}) } }, t("login"))
+      : h("button", { className: "btn amber", on: { click: act("refresh") } }, t("refresh"), h("kbd", {}, "F5")));
 }
 
 function fleetTab() {
@@ -471,12 +470,10 @@ function guide() {
     () => [h("h1", {}, t("g_rules_title")), h("p", { className: "lead" }, t("g_rules_lead")),
       cards(["g_rule_1", "g_rule_2", "g_rule_3", "g_rule_4", "g_rule_5"], "!"), nav()],
     () => [h("h1", {}, t("g_login_title")), h("p", { className: "lead" }, t("g_login_text")),
-      S.status === "no_client_id" && h("div", { className: "field" }, h("label", {}, t("client_id")),
-        h("input", { type: "text", style: "flex:1", on: { change: e => api("/api/settings", { client_id: e.target.value }) } })),
       h("div", { className: "rows", style: "max-height:230px;margin:6px 0" }, S.chars.length ? S.chars.map(c =>
         h("div", { className: "row" }, avatar(c.id, c.name), h("span", { className: "n" }, c.name), h("span", { className: "pill" }, t("logged_in"))))
         : h("div", { className: "empty" }, t("g_login_none"))),
-      h("div", { className: "bar" }, h("button", { className: "btn amber", disabled: S.status === "no_client_id",
+      h("div", { className: "bar" }, h("button", { className: "btn amber",
         on: { click: () => api("/api/login", {}) } }, "+ " + t(S.chars.length ? "login_more" : "login"))),
       nav()],
     () => [h("h1", {}, t("g_done_title")), h("p", { className: "lead" }, t("g_done_lead")),
@@ -556,7 +553,7 @@ function settingsTab() {
   return h("div", { className: "page" },
     h("div", { className: "card" },
       h("div", { className: "head" }, h("h2", {}, t("characters")), h("span", { className: "sp" }),
-        h("button", { className: "btn red", disabled: S.status === "no_client_id",
+        h("button", { className: "btn red",
           on: { click: () => api("/api/login", {}) } }, "+ " + t("login"))),
       h("div", { className: "mut", style: "margin-bottom:10px" }, t("characters_hint")),
       h("div", { className: "rows" }, S.chars.length ? S.chars.map(c => h("div", { className: "row" }, avatar(c.id, c.name),

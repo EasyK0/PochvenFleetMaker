@@ -512,7 +512,7 @@ class Desk:
     def state(self):
         with self.lock:
             return {
-                "status": self.status if self.client_id() else "no_client_id",
+                "status": self.status,
                 "boss": self.boss and {"id": self.boss, "name": self.name(self.boss)},
                 "members": [{
                     "id": m["character_id"], "name": self.name(m["character_id"]),
