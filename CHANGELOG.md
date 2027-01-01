@@ -3,8 +3,9 @@
 ## [Unreleased]
 
 - `.gitignore` also covers virtual environments, coverage data and the temporary and broken copies of the data file.
-- README: every default hotkey is written in full, the Security section says which part of the data file is encrypted, and a trademark note for EVE Online is added.
+- README: every default hotkey is written in full, it says which part of the data file is encrypted, and a trademark note for EVE Online is added.
 - README: pictures of the fleet view and the layout designer, taken from the demo fleet.
+- README: the start explains fleets to people who do not play the game, and a new "How it works" section links to the code.
 
 ## [0.5.6] - 2026-12-22
 
