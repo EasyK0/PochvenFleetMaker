@@ -8,7 +8,7 @@ from .esi import DEFAULT_CLIENT_ID, EsiError
 PENDING_SECONDS = 120
 # ESI keeps the member list for 5 s, so a kicked pilot may still be listed for a moment.
 KICKED_SECONDS = 10
-LOG_SIZE = 100
+LOG_SIZE = 30
 # Fleet limits of the game: 256 pilots, 25 wings, 25 squads per wing (a squad may hold the whole fleet).
 MAX_PILOTS, MAX_WINGS, MAX_SQUADS = 256, 25, 25
 PLAIN = {"role": "squad_member"}
@@ -522,7 +522,7 @@ class Desk:
                 "suggested": self.suggested(),
                 "running": len(self.running),
                 "back": len(self._back()),
-                "log": self.log[:30],
+                "log": list(self.log),
                 "history": [{"id": int(c), **h} for c, h in self.d["history"].items()],
                 "groups": {g: [{"id": c, "name": self.name(c)} for c in ids]
                            for g, ids in self.d["groups"].items()},
