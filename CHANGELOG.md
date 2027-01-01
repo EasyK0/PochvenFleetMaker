@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- `.gitignore` also covers virtual environments, coverage data and the temporary and broken copies of the data file.
+
 ## [0.5.6] - 2026-12-22
 
 - "Arrange layout" can swap commanders: before, the game refused the move because the seat was still taken, and both stayed where they were.
