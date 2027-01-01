@@ -5,7 +5,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-PochvenFleetMaker is a Windows desktop app for EVE Online, an online game in which players fly spaceships together in groups called fleets. Some people play many characters at once, each in its own game window. Moving those characters in and out of the fleet by hand, in the game's own fleet window, is slow.
+PochvenFleetMaker is a Windows desktop app for EVE Online, an online game in which players fly spaceships together in groups called fleets. Some people play many characters at once, each in its own game window. Moving those characters in and out of the fleet by hand, in the game's own fleet window, is slow. Pochven, in the name of the app, is a region of the game world.
 
 With this app it takes one button or one key: drop eight of twenty characters out of the fleet before a payout, then bring them back. The app runs on your PC and uses the game's official web API ([ESI](https://developers.eveonline.com/docs/services/esi/overview/)).
 
