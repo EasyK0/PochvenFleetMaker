@@ -3,7 +3,7 @@
 Invite and kick your EVE Online fleet members from a small desktop app instead of the in-game fleet window. Made for people who fly many characters: drop eight of twenty out of the fleet before a payout, then bring them back with one key.
 
 - **Official API only.** It uses CCP's ESI and SSO. It never touches the game client and sends no keys or clicks to it. It only reads the window titles, to see which characters are running.
-- **Local only.** Logins and history stay in a file on your PC. There is no server.
+- **Local only.** Logins and history stay in a file on your PC (`%APPDATA%\PochvenFleetMaker\data.json`). The app talks only to CCP's own servers: login, ESI and character portraits.
 - **Standard library only.** Python 3.11+ and nothing to `pip install`.
 - **English, Russian and Chinese.**
 
@@ -19,7 +19,7 @@ Invite and kick your EVE Online fleet members from a small desktop app instead o
 | **Folders** | In the layout designer the pilot list is sorted into folders you name: your packs, friends, anyone added by name. Open and close them, drag pilots between them, drop a whole folder into a squad |
 | **Layouts** | Design who sits in which wing and squad by dragging pilots into seats, or save the fleet you arranged in game. In a new fleet one button invites and arranges everyone. The designer keeps the game limits: 256 pilots, 25 wings, 25 squads per wing |
 | **History** | Every pilot who has been in a fleet you led, with an invite button |
-| **Hotkeys** | Global hotkeys that work while the game is focused: kick the group (Ctrl+Alt+F8), invite back (F9), invite all (F10), arrange the layout (F11). You can change them in Settings |
+| **Hotkeys** | Global hotkeys that work while the game is focused: kick the group (Ctrl+Alt+F8), invite back (Ctrl+Alt+F9), invite all (Ctrl+Alt+F10), arrange the layout (Ctrl+Alt+F11). You can change them in Settings |
 
 ## Limits set by the game
 
@@ -48,7 +48,7 @@ Try it without an account: `python -m fleetmaker --demo` shows a made-up fleet.
 ## Security
 
 - OAuth 2.0 Authorization Code with **PKCE** and a random `state`; no client secret.
-- Refresh tokens are encrypted with Windows **DPAPI**, so the data file is useless on another PC or account.
+- The saved logins (refresh tokens) are encrypted with Windows **DPAPI**, so they are useless on another PC or Windows account. The rest of the data file is plain text: character names, groups, folders, layouts, history and settings.
 - The app listens on `127.0.0.1` only, checks the `Host` header and requires a custom header on every change, so other websites cannot drive it.
 - Only the two fleet scopes are requested.
 
@@ -64,4 +64,4 @@ A new `## [x.y.z]` entry in `CHANGELOG.md` pushed to `main` starts the release w
 
 ## License
 
-MIT
+[MIT](LICENSE). EVE Online and the EVE logo are trademarks of CCP hf. This project is not affiliated with or endorsed by CCP.
