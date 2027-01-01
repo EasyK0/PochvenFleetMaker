@@ -2,6 +2,10 @@
 
 Invite and kick your EVE Online fleet members from a small desktop app instead of the in-game fleet window. Made for people who fly many characters: drop eight of twenty out of the fleet before a payout, then bring them back with one key.
 
+![Fleet view: eight pilots are selected to be kicked from the fleet](docs/fleet.png)
+
+*The demo fleet. All pilots are made up.*
+
 - **Official API only.** It uses CCP's ESI and SSO. It never touches the game client and sends no keys or clicks to it. It only reads the window titles, to see which characters are running.
 - **Local only.** Logins and history stay in a file on your PC (`%APPDATA%\PochvenFleetMaker\data.json`). The app talks only to CCP's own servers: login, ESI and character portraits.
 - **Standard library only.** Python 3.11+ and nothing to `pip install`.
@@ -20,6 +24,8 @@ Invite and kick your EVE Online fleet members from a small desktop app instead o
 | **Layouts** | Design who sits in which wing and squad by dragging pilots into seats, or save the fleet you arranged in game. In a new fleet one button invites and arranges everyone. The designer keeps the game limits: 256 pilots, 25 wings, 25 squads per wing |
 | **History** | Every pilot who has been in a fleet you led, with an invite button |
 | **Hotkeys** | Global hotkeys that work while the game is focused: kick the group (Ctrl+Alt+F8), invite back (Ctrl+Alt+F9), invite all (Ctrl+Alt+F10), arrange the layout (Ctrl+Alt+F11). You can change them in Settings |
+
+![Layout designer: pilots are dragged into the wings and squads of a planned fleet](docs/layout.png)
 
 ## Limits set by the game
 
