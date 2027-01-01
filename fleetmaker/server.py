@@ -23,14 +23,14 @@ DONE_PAGE = "<!doctype html><meta charset=utf-8><title>PochvenFleetMaker</title>
             "color:#f1e8df;font:18px Segoe UI,sans-serif;text-align:center;padding-top:20vh'>{}</body>"
 
 
-def ids_of(value):
+def id_list(value):
     """A list of character ids from a request; anything else is a bad request."""
     if not isinstance(value, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in value):
         raise TypeError("ids must be a list of numbers")
     return value
 
 
-def texts(value):
+def text_list(value):
     if not isinstance(value, list) or not all(isinstance(n, str) for n in value):
         raise TypeError("names must be a list of texts")
     return [n.strip() for n in value if n.strip()]
@@ -52,8 +52,8 @@ class App:
     def post(self, path, body):
         desk, d = self.desk, self.desk.d
         if path == "/api/invite":
-            ids = ids_of(body.get("ids", []))
-            names = texts(body.get("names", []))
+            ids = id_list(body.get("ids", []))
+            names = text_list(body.get("names", []))
             found = desk.resolve(names, fresh=True)
             with desk.lock:
                 for n in names:
@@ -61,11 +61,11 @@ class App:
                         desk.say("lookup_failed", name=n)
             desk.invite(ids + list(found))
         elif path == "/api/kick":
-            desk.kick(ids_of(body["ids"]))
+            desk.kick(id_list(body["ids"]))
         elif path == "/api/action":
             desk.action(text(body["name"]))
         elif path == "/api/group":
-            name, ids = text(body["name"]), ids_of(body.get("ids", []))
+            name, ids = text(body["name"]), id_list(body.get("ids", []))
             with desk.lock:
                 if ids:
                     if not name.strip():
@@ -78,10 +78,10 @@ class App:
                 desk.store.save()
         elif path == "/api/folder":
             if body.get("do") == "move":
-                desk.move_to_folder(ids_of([body["id"]])[0], text(body.get("from", "")), text(body.get("to", "")))
+                desk.move_to_folder(id_list([body["id"]])[0], text(body.get("from", "")), text(body.get("to", "")))
             else:
                 ids = body.get("ids")
-                desk.set_folder(text(body["name"]), None if ids is None else ids_of(ids), text(body.get("old", "")))
+                desk.set_folder(text(body["name"]), None if ids is None else id_list(ids), text(body.get("old", "")))
         elif path == "/api/layout":
             name, do = text(body["name"]).strip()[:40], body.get("do")
             if do not in ("save", "set", "apply", "delete") or not name:
@@ -92,7 +92,7 @@ class App:
                 old = text(body.get("old", ""))
                 if not isinstance(body["pilots"], list) or not all(isinstance(p, dict) for p in body["pilots"]):
                     raise TypeError("pilots must be a list")
-                desk.set_layout(name, ids_of(body["squads"]), body["pilots"])
+                desk.set_layout(name, id_list(body["squads"]), body["pilots"])
                 if old and old != name:  # renamed in the designer
                     with desk.lock:
                         d["layouts"].pop(old, None)
@@ -108,7 +108,7 @@ class App:
                         d["settings"]["layout"] = ""
                     desk.store.save()
         elif path == "/api/find":
-            found = desk.resolve(texts(body["names"]), fresh=True)
+            found = desk.resolve(text_list(body["names"]), fresh=True)
             return {**self.state(), "found": [{"id": i, "name": desk.name(i)} for i in found]}
         elif path == "/api/settings":
             hotkeys = body.get("hotkeys", {})  # checked before anything changes, so a bad request changes nothing
@@ -130,7 +130,7 @@ class App:
             self.logins[state] = verifier
             webbrowser.open(url)
         elif path == "/api/logout":
-            desk.remove_login(ids_of([body["id"]])[0])
+            desk.remove_login(id_list([body["id"]])[0])
         elif path == "/api/history_clear":
             with desk.lock:
                 d["history"].clear()
@@ -187,8 +187,8 @@ def make_server(app):
             elif url.path == "/api/state":
                 self.send(200, json.dumps(app.state()).encode())
             elif url.path == "/callback":
-                text = app.callback(urllib.parse.parse_qs(url.query))
-                self.send(200, DONE_PAGE.format(html.escape(text)).encode(), "text/html")
+                message = app.callback(urllib.parse.parse_qs(url.query))
+                self.send(200, DONE_PAGE.format(html.escape(message)).encode(), "text/html")
             else:
                 self.send(404, b"{}")
 

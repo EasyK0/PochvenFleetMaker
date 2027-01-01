@@ -322,7 +322,7 @@ function designer() {
       if (from === f) render(true); else api("/api/folder", { do: "move", id, from, to: f });
     } } }, title, open && h("div", { className: "chips" }, pilots.length ? pilots.map(id => chip(id, true, f))
       : h("span", { className: "ph" }, t(f ? "ed_fold_empty" : "ed_pool_empty"))));
-  const toggle = f => { if (!closed.delete(f)) closed.add(f); localStorage.fmClosed = JSON.stringify([...closed]); render(true); };
+  const toggleFolder = f => { if (!closed.delete(f)) closed.add(f); localStorage.fmClosed = JSON.stringify([...closed]); render(true); };
   const folderName = h("input", { type: "text", placeholder: t("folder_new"), maxLength: 40, style: "flex:1" });
   const addNewFolder = () => { const n = folderName.value.trim(); if (n && !S.folders[n]) { api("/api/folder", { name: n, ids: [] }); folderName.value = ""; } };
   folderName.addEventListener("keydown", e => { if (e.key === "Enter") addNewFolder(); });
@@ -347,7 +347,7 @@ function designer() {
       return fold(f, h("div", { className: "who drag folder", draggable: true, title: t("ed_folder_tip"), on: {
         dragstart: e => { dragging = true; e.dataTransfer.setData("text/plain", "g:" + f); e.dataTransfer.effectAllowed = "move"; },
         dragend: () => { dragging = false; },
-        click: () => toggle(f) } },
+        click: () => toggleFolder(f) } },
         h("span", { className: "caret" }, "▸"), h("span", { className: "fi", innerHTML: FOLDER_ICON }), f,
         h("span", { className: "count" }, mine.length), h("span", { className: "sp" }),
         h("button", { className: "x", title: t("ed_folder_edit"), on: { click: stop(() => { ed.renaming = f; render(true); document.getElementById("foldname").select(); }) } }, "✎"),
@@ -362,7 +362,7 @@ function designer() {
     ed.target = { w, s: Math.min(ed.target.s, ed.wings[w].squads.length - 1) };
   };
 
-  const search = h("input", { type: "text", id: "edq", value: ed.q, placeholder: t("search"),
+  const searchBox = h("input", { type: "text", id: "edq", value: ed.q, placeholder: t("search"),
     on: { input: e => { ed.q = e.target.value; render(true); const q = document.getElementById("edq"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } });
   const add = h("input", { type: "text", placeholder: t("ed_add_name"), style: "flex:1" });
   const addByName = async () => {
@@ -414,7 +414,7 @@ function designer() {
       zone({ kind: "pool" }, "card pool",
         h("div", { className: "head" }, h("h2", {}, t("ed_pool")), h("span", { className: "count" }, pool.length)),
         h("div", { className: "mut" }, t("ed_pool_hint")),
-        search,
+        searchBox,
         h("div", { className: "bar" }, add, h("button", { className: "btn", style: "flex:none", on: { click: addByName } }, "+")),
         h("div", { className: "rows poolrows" }, tree(pool)))));
 }
