@@ -1,9 +1,12 @@
 import socket
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 import pytest
 
+from fleetmaker import server
 from fleetmaker.core import Desk
 from fleetmaker.demo import PILOTS, FakeEsi, demo_store
 from fleetmaker.esi import Esi, EsiError, _window_seconds
@@ -379,6 +382,23 @@ def test_bad_requests_change_nothing(desk):
     assert "Keep" in desk.d["layouts"] and desk.d["settings"]["lang"] == ""
     app.post("/api/layout", {"name": "Keep", "do": "delete"})
     assert "Keep" not in desk.d["layouts"]
+
+
+def test_failed_request_is_printed(desk, monkeypatch, capsys):
+    monkeypatch.setattr(server, "PORT", 0)
+    srv = server.make_server(App(desk, NoHotkeys()))
+    host = f"127.0.0.1:{srv.server_port}"
+    monkeypatch.setattr(server, "HOSTS", {host})
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        req = urllib.request.Request(f"http://{host}/api/kick", b"{}", {"X-FleetMaker": "1"})
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=5)
+        assert e.value.code == 400
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert "KeyError: 'ids'" in capsys.readouterr().err
 
 
 def test_unreadable_login_answer_gives_a_message(desk):

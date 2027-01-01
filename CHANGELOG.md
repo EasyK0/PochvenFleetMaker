@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `start-with-console.bat` shows the error when a button does nothing because the app could not handle its request. Before, the error was not shown anywhere.
 - The guide says that the app reads the titles of the game windows, to see which characters are running. Before, it said that it reads nothing from the game client.
 - README: shorter, starts with what a fleet is, and has pictures of the fleet view and the layout designer.
 - Tests also run on Python 3.12, the version that builds the exe.

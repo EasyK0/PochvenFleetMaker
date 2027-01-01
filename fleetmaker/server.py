@@ -6,6 +6,7 @@ import os
 import socket
 import threading
 import time
+import traceback
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -200,6 +201,7 @@ def make_server(app):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 result = app.post(self.path, body)
             except (ValueError, KeyError, TypeError, AttributeError):
+                traceback.print_exc()  # may also be a bug in the app, not only a bad request
                 return self.send(400, b"{}")
             self.send(200 if result else 404, json.dumps(result or {}).encode())
 
