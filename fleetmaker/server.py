@@ -51,9 +51,7 @@ class App:
 
     def post(self, path, body):
         desk, d = self.desk, self.desk.d
-        if path == "/api/refresh":
-            desk.refresh()
-        elif path == "/api/invite":
+        if path == "/api/invite":
             ids = ids_of(body.get("ids", []))
             names = texts(body.get("names", []))
             found = desk.resolve(names, fresh=True)
