@@ -94,7 +94,7 @@ pytest
 ruff check .
 ```
 
-The tests use the made-up fleet and need no EVE account.
+The tests use the made-up fleet and need no EVE account. Run them on Windows, as CI does: on other systems one of them fails.
 
 ## License
 
